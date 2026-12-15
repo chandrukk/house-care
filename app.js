@@ -1,0 +1,587 @@
+{
+const APP_VERSION='2026-12-15 (v1)';
+const TZ='America/New_York';
+const L=HCLib,V=HCVoice,AI=HCAI,IC=HCIcs;
+const TABS=[['home','Home'],['plan','Plan'],['house','House'],['cars','Cars'],['log','Log'],['vendors','Vendors'],['costs','Costs'],['settings','Settings']];
+const TRADES={plumber:'Plumber',hvac:'Heating and AC',pest:'Pest control',lawn:'Lawn and garden',electrician:'Electrician',roofer:'Roofer',gutters:'Gutters',tree:'Tree service',chimney:'Chimney',cleaner:'Cleaning',movers:'Movers',appliance:'Appliance repair',handyman:'Handyman',car:'Car service',other:'Other'};
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const uid=()=>Math.random().toString(36).slice(2,10);
+const pad2=n=>String(n).padStart(2,'0');
+const pd=s=>{const[y,m,d]=s.split('-').map(Number);return new Date(y,m-1,d)};
+const todayS=()=>{try{return new Intl.DateTimeFormat('en-CA',{timeZone:TZ,year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date())}catch(e){const d=new Date();return d.getFullYear()+'-'+pad2(d.getMonth()+1)+'-'+pad2(d.getDate())}};
+const fmtD=s=>s&&/^\d{4}-\d{2}-\d{2}$/.test(s)?pd(s).toLocaleDateString('en-US',{month:'short',day:'numeric',year:s.slice(0,4)===todayS().slice(0,4)?undefined:'numeric'}):'';
+const fmtDay=s=>pd(s).toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric'});
+const fmtT=t=>{if(!t)return '';let[h,m]=t.split(':').map(Number);const ap=h>=12?'pm':'am';h=h%12||12;return h+(m?':'+pad2(m):'')+ap};
+const money=n=>'$'+(Math.round((+n||0)*100)/100).toLocaleString('en-US',{minimumFractionDigits:0,maximumFractionDigits:2});
+const num=v=>{const n=parseFloat(String(v??'').replace(/[$,]/g,''));return Number.isFinite(n)?n:0};
+const own=(o,k)=>Object.prototype.hasOwnProperty.call(o,k);
+const $=id=>document.getElementById(id);
+const main=$('main'),dlg=$('dlg'),dlgb=$('dlgbody');
+
+/* ---------- state ---------- */
+const BLANK=()=>({v:1,profile:{setup:false},items:[],cars:[],log:[],vendors:[],appts:[],fixes:[],tasks:{},custom:[],settings:{remindAt:'08:00',digestDay:0,digestAt:'18:00'},rev:0});
+let editing=false,S=BLANK(),loadErr='',tab='home',planFilter='all',costYear=todayS().slice(0,4),setupStep=0,setupDraft=null,docReview=null,busy='';
+try{const h=location.hash.slice(1);if(TABS.some(t=>t[0]===h))tab=h}catch(e){}
+const KEY='housecare',KEYK='housecare-gemini-key',TOKK='housecare-gh-token',FEEDK='housecare-feed';
+const D=/^\d{4}-\d{2}-\d{2}$/,T=/^\d{2}:\d{2}$/;
+const arr=a=>Array.isArray(a)?a.filter(x=>x&&typeof x==='object'):[];
+const s_=(v,n)=>String(v??'').slice(0,n||200);
+function norm(x){
+  const o=Object.assign(BLANK(),x&&typeof x==='object'?x:{});
+  o.profile=o.profile&&typeof o.profile==='object'?Object.fromEntries(Object.entries(o.profile).map(([k,v])=>[k,typeof v==='boolean'?v:s_(v,80)])):{setup:false};
+  o.items=arr(o.items).map(i=>({id:s_(i.id||uid(),20),cat:own(L.CATS,i.cat)?i.cat:'other',name:s_(i.name,60),brand:s_(i.brand,40),model:s_(i.model,40),serial:s_(i.serial,40),installed:s_(i.installed,10),warranty:D.test(i.warranty||'')?i.warranty:'',location:s_(i.location,40),size:s_(i.size,30),notes:s_(i.notes,500),manual:/^https?:\/\//.test(i.manual||'')?s_(i.manual,300):'',photo:s_(i.photo,30),retired:D.test(i.retired||'')?i.retired:''}));
+  o.cars=arr(o.cars).map(c=>({id:s_(c.id||uid(),20),name:s_(c.name,40),make:s_(c.make,30),model:s_(c.model,30),year:s_(c.year,4),fuel:['gas','hybrid','ev'].includes(c.fuel)?c.fuel:'gas',miles:Math.max(0,Math.round(num(c.miles))),milesAt:D.test(c.milesAt||'')?c.milesAt:'',perMonth:Math.max(0,Math.round(num(c.perMonth))),inspDue:s_(c.inspDue,10),regDue:s_(c.regDue,10),winterTires:!!c.winterTires,notes:s_(c.notes,300)}));
+  o.log=arr(o.log).filter(l=>D.test(l.date||'')).map(l=>({id:s_(l.id||uid(),20),date:l.date,title:s_(l.title,120),targetType:['house','item','car'].includes(l.targetType)?l.targetType:'house',targetId:s_(l.targetId,20),tasks:Array.isArray(l.tasks)?l.tasks.map(t=>s_(t,60)).slice(0,20):[],vendorId:s_(l.vendorId,20),parts:Math.max(0,num(l.parts)),labor:Math.max(0,num(l.labor)),cost:Math.max(0,num(l.cost)),miles:Math.max(0,Math.round(num(l.miles))),notes:s_(l.notes,1000),photo:s_(l.photo,30),fixId:s_(l.fixId,20)}));
+  o.vendors=arr(o.vendors).map(v=>({id:s_(v.id||uid(),20),name:s_(v.name,60),trade:own(TRADES,v.trade)?v.trade:'other',phone:s_(v.phone,30),email:s_(v.email,80),notes:s_(v.notes,500)}));
+  o.appts=arr(o.appts).filter(a=>D.test(a.date||'')).map(a=>({id:s_(a.id||uid(),20),date:a.date,time:T.test(a.time||'')?a.time:'',title:s_(a.title,100),vendorId:s_(a.vendorId,20),notes:s_(a.notes,500),done:!!a.done}));
+  o.fixes=arr(o.fixes).map(f=>({id:s_(f.id||uid(),20),title:s_(f.title,120),priority:['urgent','soon','later','normal'].includes(f.priority)?f.priority:'soon',status:['open','scheduled','done'].includes(f.status)?f.status:'open',targetType:['house','item','car'].includes(f.targetType)?f.targetType:'house',targetId:s_(f.targetId,20),vendorId:s_(f.vendorId,20),location:s_(f.location,60),notes:s_(f.notes,1000),created:D.test(f.created||'')?f.created:todayS(),done:D.test(f.done||'')?f.done:''}));
+  const tk={};if(o.tasks&&typeof o.tasks==='object')Object.entries(o.tasks).forEach(([k,v])=>{if(v&&typeof v==='object'){const c={};if(v.off)c.off=true;if(Array.isArray(v.every)&&+v.every[0]>0&&['mo','y','w'].includes(v.every[1]))c.every=[+v.every[0],v.every[1]];['lastDone','snooze','firstDue'].forEach(f=>{if(D.test(v[f]||''))c[f]=v[f]});if(v.mi!=null&&num(v.mi)>=0)c.mi=num(v.mi);if(v.note)c.note=s_(v.note,300);tk[s_(k,60)]=c}});o.tasks=tk;
+  o.custom=arr(o.custom).map(c=>({id:s_(c.id||uid(),20),title:s_(c.title||'Task',100),area:s_(c.area||'Custom',30),target:s_(c.target||'house',20),every:Array.isArray(c.every)&&+c.every[0]>0&&['mo','y','w'].includes(c.every[1])?[+c.every[0],c.every[1]]:[1,'y'],on:Array.isArray(c.on)?c.on.filter(x=>Array.isArray(x)&&x[0]>=1&&x[0]<=12).map(x=>[+x[0],+x[1]||1]).slice(0,4):null,mi:Math.max(0,num(c.mi)),who:s_(c.who||'DIY',20),how:s_(c.how,200),vendorId:s_(c.vendorId,20)}));
+  const st=o.settings&&typeof o.settings==='object'?o.settings:{};o.settings={remindAt:T.test(st.remindAt||'')?st.remindAt:'08:00',digestDay:[-1,0,1,2,3,4,5,6].includes(+st.digestDay)?+st.digestDay:0,digestAt:T.test(st.digestAt||'')?st.digestAt:'18:00'};
+  o.rev=Math.max(0,parseInt(o.rev,10)||0);
+  return o;
+}
+let saveTimer=null,dirty=false;
+function save(){dirty=true;S.rev++;clearTimeout(saveTimer);saveTimer=setTimeout(flushNow,400);feedSoon()}
+function flushNow(){if(saveTimer){clearTimeout(saveTimer);saveTimer=null}if(!dirty)return;try{localStorage.setItem(KEY,JSON.stringify(S));dirty=false}catch(e){toast('Could not save on this phone. Storage may be full.')}}
+addEventListener('pagehide',flushNow);document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')flushNow();else{checkUpdate();render()}});
+function loadLocal(){let r=null;try{r=localStorage.getItem(KEY)}catch(e){}
+  if(r){try{S=norm(JSON.parse(r))}catch(e){try{localStorage.setItem(KEY+'-damaged-'+Date.now(),r)}catch(x){}S=BLANK();loadErr='Your saved data could not be read, so it was set aside on this phone. Restore a backup in Settings.'}}}
+
+/* ---------- photos (IndexedDB, not in backups) ---------- */
+let idb=null;
+function pdb(){if(idb)return idb;idb=new Promise((ok,no)=>{try{const r=indexedDB.open('housecare',1);r.onupgradeneeded=()=>r.result.createObjectStore('photos');r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)}catch(e){no(e)}});return idb}
+async function putPhoto(blob){const id='p'+uid();const db=await pdb();await new Promise((ok,no)=>{const tx=db.transaction('photos','readwrite');tx.objectStore('photos').put(blob,id);tx.oncomplete=ok;tx.onerror=()=>no(tx.error)});return id}
+async function getPhoto(id){if(!id)return null;try{const db=await pdb();return await new Promise(ok=>{const r=db.transaction('photos').objectStore('photos').get(id);r.onsuccess=()=>ok(r.result||null);r.onerror=()=>ok(null)})}catch(e){return null}}
+async function delPhoto(id){if(!id)return;try{const db=await pdb();db.transaction('photos','readwrite').objectStore('photos').delete(id)}catch(e){}}
+const urls={};
+async function showPhotos(){document.querySelectorAll('img[data-photo]').forEach(async im=>{const id=im.dataset.photo;if(!urls[id]){const b=await getPhoto(id);if(!b)return;urls[id]=URL.createObjectURL(b)}im.src=urls[id];im.hidden=false})}
+
+/* ---------- model helpers ---------- */
+const item=id=>S.items.find(i=>i.id===id);
+const car=id=>S.cars.find(c=>c.id===id);
+const vendor=id=>S.vendors.find(v=>v.id===id);
+const carName=c=>c.name||[c.make,c.model].filter(Boolean).join(' ')||'Car';
+const itemName=i=>i.name||(L.CATS[i.cat]||{}).name||'Item';
+function targetName(type,id){if(type==='item'){const i=item(id);return i?itemName(i):'Item'}if(type==='car'){const c=car(id);return c?carName(c):'Car'}return 'House'}
+let planCache=null,planRev=-1,planDay='';
+function P(){const t=todayS();if(!planCache||planRev!==S.rev||planDay!==t){planCache=L.plan(S,t);planRev=S.rev;planDay=t}return planCache}
+const taskBy=k=>P().find(t=>t.key===k);
+function chg(k){S.tasks[k]=S.tasks[k]||{};return S.tasks[k]}
+function dueTxt(t){if(t.status==='off')return 'Not needed';if(t.status==='new')return 'Never logged';const d=t.daysLeft;
+  if(d<0){const a=-d;return 'Overdue '+(a<14?a+(a===1?' day':' days'):a<60?Math.round(a/7)+' weeks':a<730?Math.round(a/30.4)+' months':Math.round(a/365.25)+' years')}
+  if(d===0)return 'Due today';if(d===1)return 'Due tomorrow';if(d<14)return 'Due in '+d+' days';return 'Due '+fmtD(t.due)}
+function costOf(l){return l.cost||(l.parts+l.labor)}
+function vendorName(id){const v=vendor(id);return v?v.name:''}
+const yearCost=y=>S.log.filter(l=>l.date.startsWith(y)).reduce((a,l)=>a+costOf(l),0);
+const gKey=()=>{try{return localStorage.getItem(KEYK)||''}catch(e){return ''}};
+function foundKey(){try{for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(k===KEYK)continue;const m=(localStorage.getItem(k)||'').match(/AIza[0-9A-Za-z_-]{35}/);if(m)return m[0]}}catch(e){}return ''}
+
+/* ---------- shell ---------- */
+function toast(t){const el=$('toast');el.textContent=t;el.hidden=false;clearTimeout(toast.t);toast.t=setTimeout(()=>el.hidden=true,3200)}
+function openDlg(h){dlgb.innerHTML=h;try{if(!dlg.open)dlg.showModal()}catch(e){dlg.setAttribute('open','')}dlgb.scrollTop=0;showPhotos()}
+function closeDlg(){try{dlg.close()}catch(e){dlg.removeAttribute('open')}}
+dlg.addEventListener('click',e=>{if(e.target===dlg)closeDlg()});
+dlg.addEventListener('close',()=>{if(rec){try{rec.stop()}catch(e){}}safeRender()});
+function setTab(t){tab=t;try{history.replaceState(null,'','#'+t)}catch(e){}render();scrollTo(0,0)}
+function render(){
+  $('today').textContent=pd(todayS()).toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric'});
+  $('tabs').innerHTML=TABS.map(([k,n])=>`<button data-tab="${k}" ${k===tab?'aria-current="page"':''}>${n}</button>`).join('');
+  const sum=S.profile.setup?P():[];const over=sum.filter(t=>t.status==='overdue').length,soon=sum.filter(t=>t.status==='soon').length;
+  $('stat').innerHTML=S.profile.setup?`<span class="pill ${over?'bad':''}">${over} overdue</span><span class="pill">${soon} due soon</span>`:'';
+  let h=loadErr?`<div class="note warn">${esc(loadErr)}</div>`:'';
+  if(editing||(!S.profile.setup&&['home','plan','house'].includes(tab)))h+=vSetup();
+  else h+=({home:vHome,plan:vPlan,house:vHouse,cars:vCars,log:vLog,vendors:vVendors,costs:vCosts,settings:vSettings}[tab]||vHome)();
+  h+=`<p class="sub foot">House Care ${APP_VERSION}</p>`;
+  main.innerHTML=h;$('fab').hidden=!S.profile.setup;showPhotos();
+}
+function safeRender(){try{render()}catch(e){console.error(e);main.innerHTML='<div class="note warn">Something went wrong showing this page. Your data is safe. Try another tab, or reload the app.</div>'}}
+
+/* ---------- task rows ---------- */
+function tRow(t,opt){opt=opt||{};
+  const cls={overdue:'bad',soon:'soon',new:'new',later:'',off:'off'}[t.status];
+  return `<button class="item" data-act="task" data-k="${esc(t.key)}"><span class="bar ${cls}"></span><span><span class="ti">${esc(t.title)}</span><span class="me">${t.target!=='house'?`<span class="tag">${esc(t.targetName)}</span>`:''}<span class="${cls==='bad'?'warnt':''}">${esc(dueTxt(t))}</span>${t.dueMiles?`<span>or at ${t.dueMiles.toLocaleString()} mi</span>`:''}<span>${esc(t.who)}</span></span></span></button>`}
+function list(arr,empty,opt){return arr.length?`<div class="list">${arr.map(t=>tRow(t,opt)).join('')}</div>`:`<div class="empty">${empty}</div>`}
+
+/* ---------- HOME ---------- */
+function vHome(){
+  const p=P(),t=todayS();
+  const over=p.filter(x=>x.status==='overdue'),soon=p.filter(x=>x.status==='soon'),nw=p.filter(x=>x.status==='new');
+  const ap=S.appts.filter(a=>!a.done&&a.date>=t).sort((a,b)=>(a.date+a.time)<(b.date+b.time)?-1:1).slice(0,6);
+  const fx=S.fixes.filter(f=>f.status!=='done');
+  const miles=S.cars.filter(c=>!c.milesAt||L.days(c.milesAt,t)>30);
+  let h=`<div class="kpis"><div><b class="${over.length?'warnt':''}">${over.length}</b><span>Overdue</span></div><div><b>${soon.length}</b><span>Due in 30 days</span></div><div><b>${fx.length}</b><span>To fix</span></div><div><b>${money(yearCost(t.slice(0,4)))}</b><span>Spent in ${t.slice(0,4)}</span></div></div>`;
+  h+=`<div class="cols"><div>`;
+  if(nw.length)h+=`<div class="sect"><div class="note act"><b>${nw.length} tasks have no history yet.</b> Tell the app roughly when each was last done, so it can work out what's really due. <button class="btn sm pri" data-act="history">Fill in history</button></div></div>`;
+  h+=`<div class="sect"><h2>Overdue</h2>${list(over,'Nothing overdue.')}</div>`;
+  h+=`<div class="sect"><h2>Due in the next 30 days</h2>${list(soon,'Nothing due in the next 30 days.')}</div>`;
+  h+=`</div><div>`;
+  if(miles.length)h+=`<div class="sect"><h2>Update mileage</h2><p class="sub">Miles keep car tasks on time. Check once a month.</p>${miles.map(c=>`<form class="row" data-form="miles" data-id="${c.id}"><label style="flex:1">${esc(carName(c))}<input name="m" inputmode="numeric" placeholder="${c.miles?'Last: '+c.miles.toLocaleString():'Odometer miles'}"></label><button class="btn">Save</button></form>`).join('')}</div>`;
+  h+=`<div class="sect"><div class="spread"><h2>Appointments</h2><button class="btn sm" data-act="newappt">Add</button></div>${ap.length?`<div class="list">${ap.map(aRow).join('')}</div>`:'<div class="empty">No appointments coming up.</div>'}</div>`;
+  h+=`<div class="sect"><div class="spread"><h2>To fix</h2><button class="btn sm" data-act="newfix">Add</button></div>${fx.length?`<div class="list">${fx.sort(fixSort).map(fRow).join('')}</div>`:'<div class="empty">Nothing broken. Say "the kitchen faucet is leaking" with the mic to add one.</div>'}</div>`;
+  h+=`<div class="sect"><h2>Week ahead</h2><div class="row"><button class="btn" data-act="digest">Show the week ahead</button></div></div>`;
+  return h+`</div></div>`;
+}
+const PRI={urgent:'Urgent',soon:'Soon',normal:'Soon',later:'Later'};
+const fixSort=(a,b)=>({urgent:0,soon:1,normal:1,later:2}[a.priority]-{urgent:0,soon:1,normal:1,later:2}[b.priority])||(a.created<b.created?-1:1);
+function fRow(f){return `<button class="item" data-act="fix" data-id="${f.id}"><span class="bar ${f.status==='done'?'off':f.priority==='urgent'?'bad':'soon'}"></span><span><span class="ti">${esc(f.title)}</span><span class="me"><span class="${f.priority==='urgent'?'warnt':''}">${PRI[f.priority]}</span>${f.status==='scheduled'?'<span>Scheduled</span>':''}${f.status==='done'?'<span>Fixed '+fmtD(f.done)+'</span>':''}${f.targetType!=='house'?`<span class="tag">${esc(targetName(f.targetType,f.targetId))}</span>`:''}${f.vendorId?`<span>${esc(vendorName(f.vendorId))}</span>`:''}</span></span></button>`}
+function aRow(a){return `<button class="item" data-act="appt" data-id="${a.id}"><span class="bar"></span><span><span class="ti">${esc(a.title||'Appointment')}</span><span class="me"><span>${fmtDay(a.date)}${a.time?' '+fmtT(a.time):''}</span>${a.vendorId?`<span>${esc(vendorName(a.vendorId))}</span>`:''}</span></span></button>`}
+
+/* ---------- PLAN ---------- */
+function vPlan(){
+  const p=P().filter(t=>planFilter==='all'||(planFilter==='house'?t.target!=='car':t.targetId===planFilter));
+  const act=p.filter(t=>t.status!=='off'),off=p.filter(t=>t.status==='off');
+  const chips=[['all','Everything'],['house','House'],...S.cars.map(c=>[c.id,carName(c)])];
+  let h=`<div class="sect"><div class="spread"><div class="row" role="group" aria-label="Show">${chips.map(([k,n])=>`<button class="chip ${planFilter===k?'on':''}" data-act="pf" data-k="${esc(k)}" aria-pressed="${planFilter===k}">${esc(n)}</button>`).join('')}</div><button class="btn sm" data-act="newtask">Add your own task</button></div>
+  <p class="sub">${act.length} tasks. Tap one to mark it done, change how often, snooze it, or turn it off.</p></div>`;
+  const groups=[];const nw=act.filter(t=>t.status==='new'),over=act.filter(t=>t.status==='overdue');
+  if(over.length)groups.push(['Overdue',over]);
+  const rest=act.filter(t=>t.status==='soon'||t.status==='later');
+  const byM={};rest.forEach(t=>{const k=t.due.slice(0,7);(byM[k]=byM[k]||[]).push(t)});
+  Object.keys(byM).sort().forEach(k=>groups.push([pd(k+'-01').toLocaleDateString('en-US',{month:'long',year:'numeric'}),byM[k]]));
+  if(nw.length)groups.push(['Never logged: tell the app when these were last done',nw]);
+  h+=groups.map(([n,a])=>`<div class="sect"><h3>${esc(n)} <span class="sub">${a.length}</span></h3>${list(a,'')}</div>`).join('');
+  if(off.length)h+=`<details class="sect"><summary>Turned off (${off.length})</summary>${list(off,'')}</details>`;
+  return h;
+}
+
+/* ---------- task dialog ---------- */
+function dTask(k){const t=taskBy(k);if(!t)return;const ch=S.tasks[k]||{};
+  const hist=S.log.filter(l=>l.tasks.includes(k)).sort((a,b)=>a.date<b.date?1:-1);
+  const lo=t.cost&&(t.cost[0]||t.cost[1])?(t.cost[0]===t.cost[1]?money(t.cost[0]):money(t.cost[0])+' to '+money(t.cost[1])):'';
+  openDlg(`<h2>${esc(t.title)}</h2><p class="sub">${esc(t.targetName)} · ${esc(t.area)} · ${esc(t.who)}${t.min?' · about '+(t.min>=60?Math.round(t.min/6)/10+' hr':t.min+' min'):''}${lo?' · '+lo:''}</p>
+  ${t.how?`<p>${esc(t.how)}</p>`:''}
+  <div class="facts"><div><span>How often</span><b>${esc(L.everyTxt(t.every))}${t.mi?' or '+t.mi.toLocaleString()+' miles':''}</b></div><div><span>Last done</span><b>${t.last?fmtD(t.last):'Not logged'}${t.lastMiles?' at '+t.lastMiles.toLocaleString()+' mi':''}</b></div><div><span>Next</span><b class="${t.status==='overdue'?'warnt':''}">${esc(dueTxt(t))}${t.status!=='new'&&t.status!=='off'?' ('+fmtD(t.due)+')':''}</b></div>${t.dueMiles?`<div><span>Or at</span><b>${t.dueMiles.toLocaleString()} mi (${t.milesLeft>0?t.milesLeft.toLocaleString()+' to go':'reached'})</b></div>`:''}</div>
+  <div class="row"><button class="btn pri" data-act="done" data-k="${esc(k)}">Mark done</button>${t.status!=='off'?`<button class="btn" data-act="snooze" data-k="${esc(k)}">Snooze</button>`:''}<button class="btn" data-act="ics1" data-k="${esc(k)}">Add to Calendar</button></div>
+  <form class="sect" data-form="tset" data-k="${esc(k)}" style="margin-top:16px"><h3>Change it</h3>
+  <div class="row"><label style="flex:1">Every<input name="n" type="number" min="1" max="120" value="${t.every[0]}"></label><label style="flex:1">&nbsp;<select name="u">${[['w','weeks'],['mo','months'],['y','years']].map(([v,n])=>`<option value="${v}" ${t.every[1]===v?'selected':''}>${n}</option>`).join('')}</select></label>${t.target==='car'?`<label style="flex:1">or miles<input name="mi" inputmode="numeric" value="${t.mi||''}" placeholder="none"></label>`:''}</div>
+  <label>Last done (if not in the log)<input name="last" type="date" value="${esc(ch.lastDone||'')}" max="${todayS()}"></label>
+  <label>Note<input name="note" value="${esc(ch.note||'')}" placeholder="Filter size, part number..."></label>
+  <div class="row"><button class="btn">Save changes</button>${ch.every||ch.mi!=null?`<button class="btn" type="button" data-act="treset" data-k="${esc(k)}">Back to the default</button>`:''}${t.status==='off'?`<button class="btn" type="button" data-act="ton" data-k="${esc(k)}">Turn back on</button>`:`<button class="btn bad" type="button" data-act="toff" data-k="${esc(k)}">Not needed</button>`}${t.custom?`<button class="btn bad" type="button" data-act="tdel" data-k="${esc(k)}">Delete task</button>`:''}</div></form>
+  ${hist.length?`<h3>History</h3><div class="list">${hist.map(lRow).join('')}</div>`:''}
+  <div class="row end"><button class="btn" data-act="close">Close</button></div>`)}
+
+/* ---------- log entries ---------- */
+function lRow(l){return `<button class="item" data-act="entry" data-id="${l.id}"><span class="bar"></span><span><span class="ti">${esc(l.title||'Work done')}</span><span class="me"><span>${fmtD(l.date)}</span>${l.targetType!=='house'?`<span class="tag">${esc(targetName(l.targetType,l.targetId))}</span>`:''}${l.vendorId?`<span>${esc(vendorName(l.vendorId))}</span>`:''}${costOf(l)?`<span><b>${money(costOf(l))}</b></span>`:''}</span></span></button>`}
+function targetOpts(sel){const o=[['house:','House']];S.items.filter(i=>!i.retired).forEach(i=>o.push(['item:'+i.id,itemName(i)]));S.cars.forEach(c=>o.push(['car:'+c.id,carName(c)]));return o.map(([v,n])=>`<option value="${v}" ${v===sel?'selected':''}>${esc(n)}</option>`).join('')}
+function vendorOpts(sel){return `<option value="">None or myself</option>`+S.vendors.map(v=>`<option value="${v.id}" ${v.id===sel?'selected':''}>${esc(v.name)} (${esc(TRADES[v.trade])})</option>`).join('')+`<option value="__new">+ New vendor...</option>`}
+// The log form. e: existing entry or a draft {date,title,targetType,targetId,tasks,vendorId,cost,miles,notes,fixId}
+let draftPhoto=null;
+function dEntry(e,isNew){draftPhoto=null;
+  const tsel=(e.targetType||'house')+':'+(e.targetId||'');
+  const ts=P().filter(t=>t.target===(e.targetType||'house')&&(t.targetId||'')===(e.targetId||''));
+  openDlg(`<h2>${isNew?'Log work done':'Work done'}</h2><form data-form="entry" data-id="${esc(e.id||'')}" class="sect">
+  <label>What was done<input name="title" required value="${esc(e.title||'')}" placeholder="Furnace tune-up, pest visit..."></label>
+  <div class="row"><label style="flex:1">Date<input name="date" type="date" required value="${esc(e.date||todayS())}" max="${todayS()}"></label><label style="flex:1">For<select name="target" data-act="etarget">${targetOpts(tsel)}</select></label></div>
+  <fieldset class="tasks"><legend>Tasks this covers</legend>${ts.length?ts.filter(t=>t.status!=='off').map(t=>`<label class="ck"><input type="checkbox" name="task" value="${esc(t.key)}" ${(e.tasks||[]).includes(t.key)?'checked':''}> ${esc(t.title)}</label>`).join(''):'<span class="sub">No planned tasks for this one.</span>'}</fieldset>
+  <label>Who did it<select name="vendor">${vendorOpts(e.vendorId||'')}</select></label>
+  <div class="row"><label style="flex:1">Parts $<input name="parts" inputmode="decimal" value="${e.parts||''}"></label><label style="flex:1">Labor $<input name="labor" inputmode="decimal" value="${e.labor||''}"></label><label style="flex:1">Total $<input name="cost" inputmode="decimal" value="${e.cost||''}" placeholder="auto"></label></div>
+  ${(e.targetType||'house')==='car'?`<label>Odometer miles<input name="miles" inputmode="numeric" value="${e.miles||''}"></label>`:''}
+  <label>Notes<textarea name="notes" rows="2">${esc(e.notes||'')}</textarea></label>
+  <div class="row"><label class="btn sm" style="flex-direction:row">${e.photo?'Replace receipt photo':'Add receipt photo'}<input type="file" accept="image/*" id="rcpt" hidden></label><span class="sub" id="rcptst">${e.photo?'Receipt saved':''}</span></div>
+  ${e.photo?`<img data-photo="${esc(e.photo)}" class="thumb" alt="Receipt" hidden>`:''}
+  <input type="hidden" name="fixId" value="${esc(e.fixId||'')}">
+  <div class="row"><button class="btn pri">Save</button>${!isNew?`<button class="btn bad" type="button" data-act="edel" data-id="${esc(e.id)}">Delete</button>`:''}<button class="btn" type="button" data-act="close">Cancel</button></div></form>`)}
+function readEntry(f){const fd=new FormData(f);const [tt,ti]=String(fd.get('target')||'house:').split(':');
+  const parts=num(fd.get('parts')),labor=num(fd.get('labor'));let cost=num(fd.get('cost'));if(!cost)cost=parts+labor;
+  return {title:String(fd.get('title')||'').trim(),date:String(fd.get('date')||todayS()),targetType:tt||'house',targetId:ti||'',tasks:fd.getAll('task').map(String),vendorId:String(fd.get('vendor')||''),parts,labor,cost,miles:Math.round(num(fd.get('miles'))),notes:String(fd.get('notes')||'').trim(),fixId:String(fd.get('fixId')||'')}}
+
+/* ---------- LOG tab ---------- */
+function vLog(){
+  const t=todayS(),fx=S.fixes.filter(f=>f.status!=='done').sort(fixSort),fixed=S.fixes.filter(f=>f.status==='done').sort((a,b)=>a.done<b.done?1:-1).slice(0,10);
+  const ap=S.appts.filter(a=>!a.done&&a.date>=t).sort((a,b)=>(a.date+a.time)<(b.date+b.time)?-1:1),past=S.appts.filter(a=>a.done||a.date<t).sort((a,b)=>a.date<b.date?1:-1).slice(0,10);
+  const lg=S.log.slice().sort((a,b)=>a.date<b.date?1:a.date>b.date?-1:0);
+  return `<div class="row sect"><button class="btn pri" data-act="newentry">Log work done</button><button class="btn" data-act="newfix">Something to fix</button><button class="btn" data-act="newappt">Appointment</button><button class="btn" data-act="voice">Say it</button></div>
+  <div class="cols"><div><div class="sect"><h2>History</h2>${lg.length?`<div class="list">${lg.map(lRow).join('')}</div>`:'<div class="empty">Nothing logged yet. Tap "Log work done", or mark a task done.</div>'}</div></div>
+  <div><div class="sect"><h2>To fix</h2>${fx.length?`<div class="list">${fx.map(fRow).join('')}</div>`:'<div class="empty">Nothing to fix.</div>'}${fixed.length?`<details><summary>Fixed (${fixed.length})</summary><div class="list">${fixed.map(fRow).join('')}</div></details>`:''}</div>
+  <div class="sect"><h2>Appointments</h2>${ap.length?`<div class="list">${ap.map(aRow).join('')}</div>`:'<div class="empty">None coming up.</div>'}${past.length?`<details><summary>Past (${past.length})</summary><div class="list">${past.map(aRow).join('')}</div></details>`:''}</div></div></div>`}
+function dFix(f,isNew){openDlg(`<h2>${isNew?'Something to fix':'Repair'}</h2><form data-form="fix" data-id="${esc(f.id||'')}" class="sect">
+  <label>What's wrong<input name="title" required value="${esc(f.title||'')}" placeholder="Kitchen faucet drips"></label>
+  <div class="row"><label style="flex:1">How urgent<select name="priority">${[['urgent','Urgent'],['soon','Soon'],['later','Later, keep an eye on it']].map(([v,n])=>`<option value="${v}" ${(f.priority==='normal'?'soon':f.priority)===v?'selected':''}>${n}</option>`).join('')}</select></label><label style="flex:1">Status<select name="status">${[['open','Open'],['scheduled','Someone is booked'],['done','Fixed']].map(([v,n])=>`<option value="${v}" ${f.status===v?'selected':''}>${n}</option>`).join('')}</select></label></div>
+  <div class="row"><label style="flex:1">For<select name="target">${targetOpts((f.targetType||'house')+':'+(f.targetId||''))}</select></label><label style="flex:1">Where<input name="location" value="${esc(f.location||'')}" placeholder="Kitchen"></label></div>
+  <label>Who's handling it<select name="vendor">${vendorOpts(f.vendorId||'')}</select></label>
+  <label>Notes<textarea name="notes" rows="2">${esc(f.notes||'')}</textarea></label>
+  <div class="row"><button class="btn pri">Save</button>${!isNew&&f.status!=='done'?`<button class="btn" type="button" data-act="fixdone" data-id="${esc(f.id)}">Fixed: log it</button>`:''}${!isNew?`<button class="btn bad" type="button" data-act="fixdel" data-id="${esc(f.id)}">Delete</button>`:''}<button class="btn" type="button" data-act="close">Cancel</button></div></form>`)}
+function dAppt(a,isNew){openDlg(`<h2>${isNew?'New appointment':'Appointment'}</h2><form data-form="appt" data-id="${esc(a.id||'')}" class="sect">
+  <label>What<input name="title" required value="${esc(a.title||'')}" placeholder="Pest control visit"></label>
+  <div class="row"><label style="flex:1">Date<input name="date" type="date" required value="${esc(a.date||'')}"></label><label style="flex:1">Time<input name="time" type="time" value="${esc(a.time||'')}"></label></div>
+  <label>Who<select name="vendor">${vendorOpts(a.vendorId||'')}</select></label>
+  <label>Notes<textarea name="notes" rows="2">${esc(a.notes||'')}</textarea></label>
+  <div class="row"><button class="btn pri">Save</button>${!isNew?`<button class="btn" type="button" data-act="appdone" data-id="${esc(a.id)}">It happened: log it</button><button class="btn" type="button" data-act="ics2" data-id="${esc(a.id)}">Add to Calendar</button><button class="btn bad" type="button" data-act="appdel" data-id="${esc(a.id)}">Delete</button>`:''}<button class="btn" type="button" data-act="close">Cancel</button></div></form>`)}
+
+/* ---------- history helper ---------- */
+function dHistory(){const nw=P().filter(t=>t.status==='new');if(!nw.length){closeDlg();return toast('All tasks have a date now')}
+  openDlg(`<h2>When was each last done?</h2><p class="sub">Rough is fine. "Don't know" puts it on the plan two weeks from now. You can also do this later from the Plan tab.</p>
+  <div class="list">${nw.map(t=>`<div class="hrow"><div><b>${esc(t.title)}</b><div class="sub">${esc(t.targetName)} · ${esc(L.everyTxt(t.every))}</div></div><div class="row"><select data-act="hq" data-k="${esc(t.key)}" aria-label="Last done"><option value="">Pick...</option><option value="0">This month</option><option value="2">2 months ago</option><option value="6">6 months ago</option><option value="12">About a year ago</option><option value="24">2+ years ago</option><option value="x">Don't know</option><option value="off">Not needed</option></select></div></div>`).join('')}</div>
+  <div class="row end"><button class="btn pri" data-act="close">Done</button></div>`)}
+function histPick(k,v){const c=chg(k),t=todayS();if(v==='off'){c.off=true}else if(v==='x'){c.firstDue=L.addD(t,14)}else if(v!==''){c.lastDone=L.addM(t,-(+v));delete c.firstDue}save()}
+
+/* ---------- SETUP ---------- */
+const SQ=[
+  {h:'Your home',d:'The basics. Skip anything you are not sure about; you can change it later.',f:[
+    ['zip','ZIP code','text',{req:1,ph:'08817',im:'numeric'}],['type','Type of home','sel',[['single','Single-family house'],['town','Townhouse'],['condo','Condo or apartment'],['multi','Two-family or more']]],
+    ['built','Year built','text',{im:'numeric',ph:'1995'}],['sqft','Square feet','text',{im:'numeric'}],['beds','Bedrooms','text',{im:'numeric'}],['baths','Bathrooms','text',{im:'decimal',ph:'2.5'}],['floors','Floors','text',{im:'numeric'}],
+    ['basement','Basement','sel',[['unfinished','Unfinished basement'],['finished','Finished basement'],['crawl','Crawl space'],['slab','None (slab)']]],['attic','Attic','sel',[['yes','Yes'],['no','No']]],
+    ['garage','Garage','sel',[['attached','Attached'],['detached','Detached'],['none','None']]],['opener','Garage door opener','sel',[['yes','Yes'],['no','No']]],['pets','Pets at home','sel',[['no','No'],['yes','Yes']]]]},
+  {h:'Heating, cooling and water',d:'This decides most of the routine work.',f:[
+    ['heat','Heating','sel',[['furnace','Furnace (forced air through vents)'],['boiler','Boiler (radiators or baseboard with water)'],['heatpump','Heat pump'],['electric','Electric baseboard'],['none','None']]],['fuel','Heating fuel','sel',[['gas','Natural gas'],['oil','Oil'],['propane','Propane'],['electric','Electric']]],
+    ['cool','Cooling','sel',[['central','Central AC'],['heatpump','Heat pump'],['minisplit','Mini-splits'],['window','Window units'],['none','None']]],['wh','Water heater','sel',[['tank','Tank'],['tankless','Tankless'],['boiler','Comes from the boiler'],['none','Not sure']]],
+    ['water','Water','sel',[['city','Town water'],['well','Well']]],['sewer','Sewer','sel',[['city','Town sewer'],['septic','Septic tank']]],
+    ['sump','Sump pump','sel',[['no','No'],['yes','Yes']]],['softener','Water softener','sel',[['no','No'],['yes','Yes']]],['wfilter','Whole-house water filter','sel',[['no','No'],['yes','Yes']]],
+    ['humid','Whole-house humidifier','sel',[['no','No'],['yes','Yes']]],['dehum','Dehumidifier','sel',[['no','No'],['yes','Yes']]],['gen','Generator','sel',[['no','No'],['yes','Yes']]],
+    ['alarms','Smoke alarms','sel',[['battery','Battery (replaceable)'],['wired','Hard-wired with battery backup'],['sealed','Sealed 10-year battery']]],['alarmsYear','Year the alarms were installed','text',{im:'numeric',ph:'2018'}]]},
+  {h:'Outside',d:'',f:[
+    ['roof','Roof','sel',[['asphalt','Asphalt shingles'],['metal','Metal'],['tile','Tile or slate'],['flat','Flat'],['other','Other']]],['roofYear','Year the roof was put on','text',{im:'numeric'}],
+    ['siding','Siding','sel',[['vinyl','Vinyl'],['wood','Wood'],['brick','Brick or stone'],['stucco','Stucco'],['fiber','Fiber cement'],['other','Other']]],['gutters','Gutters','sel',[['yes','Yes'],['no','No']]],
+    ['deck','Deck','sel',[['none','None'],['wood','Wood'],['composite','Composite'],['patio','Patio only']]],['fireplace','Fireplace','sel',[['no','None'],['wood','Wood-burning'],['gas','Gas']]],
+    ['lawn','Lawn','sel',[['yes','Yes'],['no','No']]],['sprinklers','Sprinklers','sel',[['no','No'],['yes','Yes']]],['pool','Pool','sel',[['no','No'],['yes','Yes']]],['trees','Big trees near the house','sel',[['no','No'],['yes','Yes']]],
+    ['winter','Winters','sel',[['auto','Work it out from my ZIP'],['cold','Freezing winters'],['mild','Mild, no hard freezes']]]]},
+  {h:'Appliances',d:'Tick what you have. You can add brands, models and photos of their labels on the House tab.',f:[
+    ['ap_washer','Washer','ck'],['ap_dryer','Dryer','ck'],['ap_fridge','Refrigerator','ck'],['ap_dishwasher','Dishwasher','ck'],['ap_range','Stove or range','ck'],['ap_hood','Range hood or over-range microwave','ck'],['ap_disposal','Garbage disposal','ck']]},
+  {h:'Cars',d:'Add each car. Electric cars skip oil changes, and New Jersey does not inspect them.',cars:true},
+];
+const SETUP_ITEMS=d=>{const o=[];const add=(c,n)=>o.push([c,n]);
+  if(d.heat==='furnace')add('furnace','Furnace');if(d.heat==='boiler')add('boiler','Boiler');if(d.heat==='heatpump'||d.cool==='heatpump')add('heatpump','Heat pump');
+  if(d.cool==='central')add('ac','Central AC');if(d.cool==='minisplit')add('minisplit','Mini-splits');
+  if(d.wh==='tank')add('waterheater','Water heater');if(d.wh==='tankless')add('tankless','Water heater');
+  if(d.sump==='yes')add('sump','Sump pump');if(d.softener==='yes')add('softener','Water softener');if(d.wfilter==='yes')add('waterfilter','Water filter');if(d.humid==='yes')add('humidifier','Humidifier');if(d.dehum==='yes')add('dehumidifier','Dehumidifier');if(d.gen==='yes')add('generator','Generator');
+  if(d.garage!=='none'&&d.opener!=='no')add('garagedoor','Garage door opener');
+  ['washer','dryer','fridge','dishwasher','range','hood','disposal'].forEach(k=>{if(d['ap_'+k])add(k,L.CATS[k].name)});return o};
+function vSetup(){
+  if(!setupDraft){setupDraft=Object.assign({type:'single',basement:'unfinished',attic:'yes',garage:'attached',opener:'yes',pets:'no',heat:'furnace',fuel:'gas',cool:'central',wh:'tank',water:'city',sewer:'city',sump:'no',softener:'no',wfilter:'no',humid:'no',dehum:'no',gen:'no',alarms:'battery',roof:'asphalt',siding:'vinyl',gutters:'yes',deck:'none',fireplace:'no',lawn:'yes',sprinklers:'no',pool:'no',trees:'no',winter:'auto',ap_washer:true,ap_dryer:true,ap_fridge:true,ap_dishwasher:true,ap_range:true,ap_hood:true,ap_disposal:false,cars:S.cars.map(c=>Object.assign({},c))},S.profile);
+    if(S.profile.setup){S.items.filter(i=>!i.retired).forEach(i=>{if(own(L.CATS,i.cat)&&['washer','dryer','fridge','dishwasher','range','hood','disposal'].includes(i.cat))setupDraft['ap_'+i.cat]=true})}}
+  const q=SQ[setupStep],d=setupDraft;
+  let h=`<div class="setup"><div class="steps">${SQ.map((s,i)=>`<span class="${i===setupStep?'on':i<setupStep?'did':''}">${i+1}</span>`).join('')}</div>`;
+  if(setupStep===0&&!S.profile.setup)h+=`<div class="hero"><h2>Let's build your home's maintenance plan</h2><p>Five short steps: your home, heating and water, outside, appliances, and cars. Then House Care works out what needs doing and when.</p></div>`;
+  h+=`<form class="sect" data-form="setup"><h2>${esc(q.h)}</h2>${q.d?`<p class="sub">${esc(q.d)}</p>`:''}<div class="grid">`;
+  if(q.cars){h+=`</div><div id="carsbox">${(d.cars||[]).map((c,i)=>carFields(c,i)).join('')}</div><div class="row"><button class="btn" type="button" data-act="setupcar">+ Add a car</button></div>`}
+  else{h+=q.f.map(([k,n,ty,o])=>ty==='sel'?`<label>${esc(n)}<select name="${k}">${o.map(([v,t])=>`<option value="${v}" ${d[k]===v?'selected':''}>${esc(t)}</option>`).join('')}</select></label>`:ty==='ck'?`<label class="ck"><input type="checkbox" name="${k}" ${d[k]?'checked':''}> ${esc(n)}</label>`:`<label>${esc(n)}<input name="${k}" value="${esc(d[k]||'')}" ${o&&o.im?`inputmode="${o.im}"`:''} ${o&&o.ph?`placeholder="${esc(o.ph)}"`:''} ${o&&o.req?'required':''}></label>`).join('')+`</div>`}
+  h+=`<div class="row">${setupStep>0?'<button class="btn" type="button" data-act="setupback">Back</button>':''}<button class="btn pri">${setupStep<SQ.length-1?'Next':S.profile.setup?'Save':'Build my plan'}</button>${S.profile.setup?'<button class="btn" type="button" data-act="setupcancel">Cancel</button>':''}</div></form>`;
+  if(setupStep===0&&!S.profile.setup)h+=`<p class="sub">Moving from another phone? <button class="linkbtn" data-tab="settings">Restore a backup</button></p>`;
+  return h+`</div>`;
+}
+function carFields(c,i){return `<fieldset class="carf" data-i="${i}"><legend>Car ${i+1}</legend><div class="grid">
+  <label>Make<input name="make${i}" value="${esc(c.make||'')}" placeholder="Honda"></label><label>Model<input name="model${i}" value="${esc(c.model||'')}" placeholder="Accord"></label><label>Year<input name="year${i}" inputmode="numeric" value="${esc(c.year||'')}"></label>
+  <label>Runs on<select name="fuel${i}">${[['gas','Gas'],['hybrid','Hybrid'],['ev','Electric']].map(([v,n])=>`<option value="${v}" ${c.fuel===v?'selected':''}>${n}</option>`).join('')}</select></label>
+  <label>Miles now<input name="miles${i}" inputmode="numeric" value="${c.miles||''}"></label><label>Miles a month<input name="per${i}" inputmode="numeric" value="${c.perMonth||''}" placeholder="1000"></label>
+  <label>Inspection due (month)<input name="insp${i}" type="month" value="${esc((c.inspDue||'').slice(0,7))}"></label><label>Registration due<input name="reg${i}" type="month" value="${esc((c.regDue||'').slice(0,7))}"></label>
+  <label class="ck"><input type="checkbox" name="wt${i}" ${c.winterTires?'checked':''}> Winter tires</label></div><button class="btn sm bad" type="button" data-act="setupcardel" data-i="${i}">Remove</button></fieldset>`}
+function readSetup(f){const fd=new FormData(f),q=SQ[setupStep],d=setupDraft;
+  if(q.cars){d.cars=(d.cars||[]).map((c,i)=>Object.assign({},c,{make:String(fd.get('make'+i)||'').trim(),model:String(fd.get('model'+i)||'').trim(),year:String(fd.get('year'+i)||'').trim(),fuel:String(fd.get('fuel'+i)||'gas'),miles:Math.round(num(fd.get('miles'+i))),perMonth:Math.round(num(fd.get('per'+i))),inspDue:fd.get('insp'+i)?fd.get('insp'+i)+'-01':'',regDue:fd.get('reg'+i)?fd.get('reg'+i)+'-01':'',winterTires:!!fd.get('wt'+i)}));return}
+  q.f.forEach(([k,,ty])=>{d[k]=ty==='ck'?!!fd.get(k):String(fd.get(k)??'').trim()})}
+function finishSetup(){const d=setupDraft,t=todayS(),first=!S.profile.setup;
+  const prof={};SQ.forEach(q=>(q.f||[]).forEach(([k,,ty])=>{if(ty!=='ck')prof[k]=d[k]||''}));prof.setup=true;
+  S.profile=Object.assign({},S.profile,prof);
+  const have=new Set(S.items.filter(i=>!i.retired).map(i=>i.cat));
+  SETUP_ITEMS(d).forEach(([c,n])=>{if(!have.has(c)){S.items.push({id:uid(),cat:c,name:n,brand:'',model:'',serial:'',installed:'',warranty:'',location:'',size:'',notes:'',manual:'',photo:'',retired:''});have.add(c)}});
+  const keep=new Set();(d.cars||[]).filter(c=>c.make||c.model).forEach(c=>{const ex=c.id&&car(c.id);const o={id:ex?c.id:uid(),name:c.name||[c.make,c.model].filter(Boolean).join(' '),make:c.make,model:c.model,year:c.year,fuel:c.fuel,miles:c.miles,milesAt:c.miles?(ex&&ex.miles===c.miles?ex.milesAt:t):'',perMonth:c.perMonth,inspDue:c.inspDue,regDue:c.regDue,winterTires:c.winterTires,notes:ex?ex.notes:''};keep.add(o.id);if(ex)Object.assign(ex,o);else S.cars.push(o)});
+  S.cars=S.cars.filter(c=>keep.has(c.id));
+  S=norm(S);save();setupDraft=null;setupStep=0;editing=false;if(first)tab='home';render();
+  if(first)setTimeout(()=>{toast('Your plan is ready');if(P().some(x=>x.status==='new'))dHistory()},300)}
+
+/* ---------- HOUSE ---------- */
+function vHouse(){const p=S.profile,its=S.items.filter(i=>!i.retired),old=S.items.filter(i=>i.retired);
+  const facts=[['Home',{single:'Single-family',town:'Townhouse',condo:'Condo',multi:'Multi-family'}[p.type]],['Built',p.built],['Size',p.sqft&&(+p.sqft).toLocaleString()+' sq ft'],['Bedrooms',p.beds],['Bathrooms',p.baths],['ZIP',p.zip],['Winters',L.climateCold(p)?'Freezing':'Mild']].filter(x=>x[1]);
+  const groups={};its.forEach(i=>{const g=(L.CATS[i.cat]||{}).group||'Other';(groups[g]=groups[g]||[]).push(i)});
+  let h=`<div class="cols"><div><div class="sect"><div class="spread"><h2>Systems and appliances</h2><button class="btn sm pri" data-act="newitem">Add</button></div><p class="sub">Snap the label on each one and Gemini fills in the brand, model and age. Ages make the plan smarter.</p>`;
+  h+=Object.keys(groups).sort().map(g=>`<h3 class="gh">${esc(g)}</h3><div class="list">${groups[g].map(iRow).join('')}</div>`).join('')||'<div class="empty">Nothing yet.</div>';
+  if(old.length)h+=`<details><summary>Replaced or removed (${old.length})</summary><div class="list">${old.map(iRow).join('')}</div></details>`;
+  h+=`</div></div><div><div class="sect"><div class="spread"><h2>Your home</h2><button class="btn sm" data-act="editprofile">Edit</button></div><div class="facts">${facts.map(([a,b])=>`<div><span>${esc(a)}</span><b>${esc(b)}</b></div>`).join('')}</div>
+  <div class="row">${p.photo?`<img data-photo="${esc(p.photo)}" class="hphoto" alt="Your home" hidden>`:''}<label class="btn sm" style="flex-direction:row">${p.photo?'Change photo':'Add a photo of the house'}<input type="file" accept="image/*" id="hphoto" hidden></label></div></div>
+  <div class="sect"><h2>Jump-start from a document</h2><p class="sub">A home inspection report, an invoice or a receipt. Gemini finds the systems and appliances, work already done with dates and costs, and anything that still needs fixing. You check it all before it's saved.</p>${docBox()}</div></div></div>`;
+  return h}
+function docBox(){if(busy)return `<div class="vstat" role="status">${esc(busy)}</div>`;
+  if(docReview)return vDocReview();
+  if(!gKey())return `<div class="note warn">Reading documents needs your Gemini key. <button class="btn sm" data-tab="settings">Add it in Settings</button></div>`;
+  return `<div class="row"><label class="btn pri" style="flex-direction:row">Choose a PDF or photo<input type="file" id="docfile" accept="application/pdf,.pdf,image/*" hidden></label><button class="btn" data-act="docpaste">Paste text</button></div>`}
+function iRow(i){const n=P().filter(t=>t.targetId===i.id&&t.status!=='off');const nx=n.filter(t=>t.status!=='new').sort((a,b)=>a.due<b.due?-1:1)[0];
+  return `<button class="item" data-act="item" data-id="${i.id}"><span class="bar ${i.retired?'off':''}"></span><span><span class="ti">${esc(itemName(i))}</span><span class="me">${i.brand||i.model?`<span>${esc([i.brand,i.model].filter(Boolean).join(' '))}</span>`:'<span class="sub">No details yet</span>'}${L.asDate(i.installed)?`<span>${esc(L.ageNote(i,todayS()).split('.')[0])}</span>`:''}${i.retired?'<span>Replaced '+fmtD(i.retired)+'</span>':nx?`<span>Next: ${esc(dueTxt(nx).replace(/^Due /,''))}</span>`:''}</span></span></button>`}
+function dItem(i,isNew){
+  const ts=isNew?[]:P().filter(t=>t.targetId===i.id);const age=L.ageNote(i,todayS());
+  openDlg(`<h2>${isNew?'Add a system or appliance':esc(itemName(i))}</h2>
+  ${!isNew&&age?`<p class="${/budget/.test(age)?'warnt':'sub'}">${esc(age)}</p>`:''}
+  ${gKey()?`<div class="row"><label class="btn ${isNew?'pri':''}" style="flex-direction:row">${i.photo?'Read a new label photo':'Snap the label'}<input type="file" accept="image/*" id="labelfile" data-id="${esc(i.id||'')}" hidden></label><span class="sub" id="labelst"></span></div>`:`<p class="sub">Add a Gemini key in Settings to fill this in from a photo of the label.</p>`}
+  ${i.photo?`<img data-photo="${esc(i.photo)}" class="thumb" alt="Label" hidden>`:''}
+  <form data-form="item" data-id="${esc(i.id||'')}" class="sect"><div class="grid">
+  <label>Kind<select name="cat">${Object.entries(L.CATS).map(([k,c])=>`<option value="${k}" ${i.cat===k?'selected':''}>${esc(c.name)}</option>`).join('')}</select></label>
+  <label>Name<input name="name" value="${esc(i.name||'')}" placeholder="Basement furnace"></label>
+  <label>Brand<input name="brand" value="${esc(i.brand||'')}"></label><label>Model<input name="model" value="${esc(i.model||'')}"></label><label>Serial<input name="serial" value="${esc(i.serial||'')}"></label>
+  <label>Installed or made (year is fine)<input name="installed" value="${esc(i.installed||'')}" placeholder="2019"></label><label>Warranty ends<input name="warranty" type="date" value="${esc(i.warranty||'')}"></label>
+  <label>Where<input name="location" value="${esc(i.location||'')}" placeholder="Basement"></label><label>Size<input name="size" value="${esc(i.size||'')}" placeholder="50 gal, 3 ton"></label>
+  <label>Manual link<input name="manual" type="url" value="${esc(i.manual||'')}" placeholder="https://"></label></div>
+  <label>Notes<textarea name="notes" rows="2" placeholder="Filter size 16x25x1">${esc(i.notes||'')}</textarea></label>
+  <input type="hidden" name="photo" value="${esc(i.photo||'')}">
+  <div class="row"><button class="btn pri">Save</button>${!isNew&&!i.retired?`<button class="btn" type="button" data-act="replace" data-id="${esc(i.id)}">Replaced it</button>`:''}${!isNew?`<button class="btn bad" type="button" data-act="idel" data-id="${esc(i.id)}">Delete</button>`:''}<button class="btn" type="button" data-act="close">Cancel</button></div></form>
+  ${!isNew?`<h3>Tasks</h3>${ts.length?list(ts,''):'<div class="empty">No standard tasks for this kind.</div>'}<div class="row"><button class="btn sm" data-act="newtask" data-target="${esc(i.id)}">Add a task</button>${gKey()?`<button class="btn sm" data-act="suggest" data-id="${esc(i.id)}">Suggest tasks with Gemini</button>`:''}</div>
+  ${i.manual?`<p><a href="${esc(i.manual)}" target="_blank" rel="noopener">Open the manual</a></p>`:''}`:''}`)}
+function readItem(f){const fd=new FormData(f);const o={};['cat','name','brand','model','serial','installed','warranty','location','size','manual','notes','photo'].forEach(k=>o[k]=String(fd.get(k)||'').trim());return o}
+
+/* document review */
+function vDocReview(){const r=docReview;const pk=Object.entries(r.profile||{});
+  const ck=(sec,i,on,txt,sub)=>`<label class="ck rv"><input type="checkbox" data-rv="${sec}" data-i="${i}" ${on?'checked':''}> <span><b>${esc(txt)}</b>${sub?`<br><span class="sub">${esc(sub)}</span>`:''}</span></label>`;
+  let h=`<div class="review"><h3>Check what Gemini found${r.source?' in '+esc(r.source):''}</h3><p class="sub">Untick anything wrong. Nothing is saved until you tap Save.</p>`;
+  if(pk.length)h+=`<h4>About the house</h4>`+pk.map(([k,v],i)=>ck('p',k,true,k+': '+v,S.profile[k]&&S.profile[k]!==v?'Now: '+S.profile[k]:'')).join('');
+  if(r.items.length)h+=`<h4>Systems and appliances (${r.items.length})</h4>`+r.items.map((x,i)=>ck('i',i,!x.dup,(x.name||L.CATS[x.cat].name),[x.brand,x.model,x.installed&&'from '+x.installed,x.location,x.dup&&'You already have one of these: ticking adds its details to it'].filter(Boolean).join(' · '))).join('');
+  if(r.history.length)h+=`<h4>Work already done (${r.history.length})</h4>`+r.history.map((x,i)=>ck('h',i,true,x.title,[fmtD(x.date),x.cost&&money(x.cost),x.vendor].filter(Boolean).join(' · '))).join('');
+  if(r.issues.length)h+=`<h4>Repairs to add to the Fix list (${r.issues.length})</h4>`+r.issues.map((x,i)=>ck('f',i,x.priority!=='later',x.title,[PRI[x.priority],x.location,x.notes].filter(Boolean).join(' · '))).join('');
+  if(!pk.length&&!r.items.length&&!r.history.length&&!r.issues.length)h+=`<div class="note">Gemini found nothing it could use in that document.</div>`;
+  return h+`<div class="row"><button class="btn pri" data-act="docsave">Save ticked</button><button class="btn" data-act="docdrop">Discard</button></div></div>`}
+function saveDoc(){const r=docReview;const on=(s,i)=>{const el=document.querySelector(`input[data-rv="${s}"][data-i="${i}"]`);return el&&el.checked};let n=0;
+  Object.entries(r.profile||{}).forEach(([k,v])=>{if(on('p',k)){S.profile[k]=v;n++}});
+  r.items.forEach((x,i)=>{if(!on('i',i))return;const ex=S.items.find(y=>!y.retired&&y.cat===x.cat&&x.cat!=='other');if(ex){['brand','model','installed','location'].forEach(k=>{if(x[k]&&!ex[k])ex[k]=x[k]});if(x.notes)ex.notes=[ex.notes,x.notes].filter(Boolean).join('\n')}else S.items.push(Object.assign({id:uid(),serial:'',warranty:'',size:'',manual:'',photo:'',retired:''},x,{name:x.name||L.CATS[x.cat].name}));n++});
+  r.history.forEach((x,i)=>{if(!on('h',i))return;let vid='';if(x.vendor){let v=S.vendors.find(y=>y.name.toLowerCase()===x.vendor.toLowerCase());if(!v){v={id:uid(),name:x.vendor,trade:'other',phone:x.phone||'',email:'',notes:''};S.vendors.push(v)}vid=v.id}
+    const it=x.cat!=='other'?S.items.find(y=>!y.retired&&y.cat===x.cat):null;S.log.push({id:uid(),date:x.date,title:x.title,targetType:it?'item':'house',targetId:it?it.id:'',tasks:[],vendorId:vid,parts:0,labor:0,cost:x.cost||0,miles:0,notes:r.source?'From '+r.source:'',photo:r.photo||'',fixId:''});n++});
+  r.issues.forEach((x,i)=>{if(!on('f',i))return;S.fixes.push({id:uid(),title:x.title,priority:x.priority,status:'open',targetType:'house',targetId:'',vendorId:'',location:x.location,notes:x.notes,created:todayS(),done:''});n++});
+  S=norm(S);docReview=null;save();render();toast(n?'Saved '+n+(n===1?' thing':' things'):'Nothing saved')}
+
+/* ---------- CARS ---------- */
+function vCars(){const t=todayS();
+  let h=`<div class="sect"><div class="spread"><h2>Cars</h2><button class="btn sm pri" data-act="newcar">Add a car</button></div></div>`;
+  if(!S.cars.length)return h+'<div class="empty">No cars yet.</div>';
+  h+=`<div class="cards">`+S.cars.map(c=>{const ts=P().filter(x=>x.targetId===c.id&&x.status!=='off');const up=ts.filter(x=>x.status==='overdue'||x.status==='soon');const est=L.estMiles(c,t);
+    return `<div class="card"><div class="spread"><h3>${esc(carName(c))}</h3><button class="btn sm" data-act="car" data-id="${c.id}">Edit</button></div>
+    <p class="sub">${esc([c.year,c.make,c.model].filter(Boolean).join(' '))} · ${{gas:'Gas',hybrid:'Hybrid',ev:'Electric'}[c.fuel]}${est?' · about '+est.toLocaleString()+' mi':''}</p>
+    <form class="row" data-form="miles" data-id="${c.id}"><input name="m" inputmode="numeric" placeholder="Odometer now" aria-label="Odometer miles" style="flex:1"><button class="btn sm">Update miles</button></form>
+    ${c.fuel==='ev'&&/^0[78]/.test(S.profile.zip||'')?'<p class="sub">Electric cars are exempt from New Jersey inspection.</p>':''}
+    <h4>Coming up</h4>${list(up.length?up:ts.filter(x=>x.status!=='new').slice(0,3),'Nothing soon.')}
+    ${ts.some(x=>x.status==='new')?`<p class="sub">${ts.filter(x=>x.status==='new').length} tasks have no history. <button class="linkbtn" data-act="history">Fill in history</button></p>`:''}
+    <p class="sub">Spent ${t.slice(0,4)}: ${money(S.log.filter(l=>l.targetType==='car'&&l.targetId===c.id&&l.date.startsWith(t.slice(0,4))).reduce((a,l)=>a+costOf(l),0))}</p></div>`}).join('')+`</div>`;
+  return h}
+function dCar(c,isNew){openDlg(`<h2>${isNew?'Add a car':esc(carName(c))}</h2><form data-form="car" data-id="${esc(c.id||'')}" class="sect"><div class="grid">
+  <label>Nickname<input name="name" value="${esc(c.name||'')}" placeholder="Tesla"></label><label>Make<input name="make" value="${esc(c.make||'')}"></label><label>Model<input name="model" value="${esc(c.model||'')}"></label><label>Year<input name="year" inputmode="numeric" value="${esc(c.year||'')}"></label>
+  <label>Runs on<select name="fuel">${[['gas','Gas'],['hybrid','Hybrid'],['ev','Electric']].map(([v,n])=>`<option value="${v}" ${c.fuel===v?'selected':''}>${n}</option>`).join('')}</select></label>
+  <label>Miles now<input name="miles" inputmode="numeric" value="${c.miles||''}"></label><label>Miles a month<input name="per" inputmode="numeric" value="${c.perMonth||''}"></label>
+  <label>Inspection due<input name="insp" type="month" value="${esc((c.inspDue||'').slice(0,7))}"></label><label>Registration due<input name="reg" type="month" value="${esc((c.regDue||'').slice(0,7))}"></label>
+  <label class="ck"><input type="checkbox" name="wt" ${c.winterTires?'checked':''}> Winter tires</label></div>
+  <label>Notes<textarea name="notes" rows="2" placeholder="Tire size, VIN, service center...">${esc(c.notes||'')}</textarea></label>
+  <div class="row"><button class="btn pri">Save</button>${!isNew?`<button class="btn bad" type="button" data-act="cardel" data-id="${esc(c.id)}">Remove car</button>`:''}<button class="btn" type="button" data-act="close">Cancel</button></div></form>`)}
+
+/* ---------- VENDORS ---------- */
+function vVendors(){const by={};S.vendors.forEach(v=>(by[v.trade]=by[v.trade]||[]).push(v));
+  let h=`<div class="sect"><div class="spread"><h2>Vendors</h2><button class="btn sm pri" data-act="newvendor">Add</button></div><p class="sub">Your plumber, pest company, lawn service and others. Give them a regular visit plan and the visits show up in your Plan and calendar.</p></div>`;
+  if(!S.vendors.length)return h+'<div class="empty">No vendors yet.</div>';
+  return h+`<div class="cards">`+Object.keys(TRADES).filter(k=>by[k]).map(k=>by[k].map(v=>{const spent=S.log.filter(l=>l.vendorId===v.id).reduce((a,l)=>a+costOf(l),0);const last=S.log.filter(l=>l.vendorId===v.id).sort((a,b)=>a.date<b.date?1:-1)[0];const plan=S.custom.filter(c=>c.vendorId===v.id);
+    return `<div class="card"><div class="spread"><h3>${esc(v.name)}</h3><button class="btn sm" data-act="vendor" data-id="${v.id}">Edit</button></div><p class="sub">${esc(TRADES[v.trade])}${last?' · last visit '+fmtD(last.date):''}${spent?' · '+money(spent)+' total':''}</p>
+    <div class="row">${v.phone?`<a class="btn sm" href="tel:${esc(v.phone.replace(/[^\d+]/g,''))}">Call</a><a class="btn sm" href="sms:${esc(v.phone.replace(/[^\d+]/g,''))}">Text</a>`:''}${v.email?`<a class="btn sm" href="mailto:${esc(v.email)}">Email</a>`:''}<button class="btn sm" data-act="newappt" data-v="${v.id}">Book a visit</button></div>
+    ${plan.length?`<p class="sub">Regular: ${plan.map(c=>esc(c.title)+' '+esc(L.everyTxt(c.every).toLowerCase())).join('; ')}</p>`:''}</div>`}).join('')).join('')+`</div>`}
+function dVendor(v,isNew){const plan=S.custom.find(c=>c.vendorId===v.id);
+  openDlg(`<h2>${isNew?'Add a vendor':esc(v.name)}</h2><form data-form="vendor" data-id="${esc(v.id||'')}" class="sect"><div class="grid">
+  <label>Name<input name="name" required value="${esc(v.name||'')}"></label><label>Trade<select name="trade">${Object.entries(TRADES).map(([k,n])=>`<option value="${k}" ${v.trade===k?'selected':''}>${n}</option>`).join('')}</select></label>
+  <label>Phone<input name="phone" type="tel" value="${esc(v.phone||'')}"></label><label>Email<input name="email" type="email" value="${esc(v.email||'')}"></label></div>
+  <label>Notes<textarea name="notes" rows="2" placeholder="Contract number, gate code...">${esc(v.notes||'')}</textarea></label>
+  <fieldset><legend>Regular visits (optional)</legend><div class="grid"><label>Visit name<input name="ptitle" value="${esc(plan?plan.title:'')}" placeholder="Quarterly pest service"></label>
+  <label>Every<input name="pn" type="number" min="1" max="52" value="${plan?plan.every[0]:''}"></label><label>&nbsp;<select name="pu">${[['w','weeks'],['mo','months'],['y','years']].map(([k,n])=>`<option value="${k}" ${(plan?plan.every[1]:'mo')===k?'selected':''}>${n}</option>`).join('')}</select></label></div></fieldset>
+  <div class="row"><button class="btn pri">Save</button>${!isNew?`<button class="btn bad" type="button" data-act="vdel" data-id="${esc(v.id)}">Delete</button>`:''}<button class="btn" type="button" data-act="close">Cancel</button></div></form>
+  ${!isNew?`<h3>History</h3>${(()=>{const l=S.log.filter(x=>x.vendorId===v.id).sort((a,b)=>a.date<b.date?1:-1);return l.length?`<div class="list">${l.map(lRow).join('')}</div>`:'<div class="empty">No visits logged.</div>'})()}`:''}`)}
+
+/* ---------- COSTS ---------- */
+function vCosts(){const years=[...new Set([todayS().slice(0,4),...S.log.map(l=>l.date.slice(0,4))])].sort().reverse();
+  const lg=S.log.filter(l=>l.date.startsWith(costYear)),tot=lg.reduce((a,l)=>a+costOf(l),0);
+  const sumBy=f=>{const m={};lg.forEach(l=>{const k=f(l);m[k]=(m[k]||0)+costOf(l)});return Object.entries(m).filter(x=>x[1]>0).sort((a,b)=>b[1]-a[1])};
+  const area=l=>{if(l.targetType==='car')return 'Cars';const t=l.tasks[0]&&taskBy(l.tasks[0]);if(t)return t.area;if(l.targetType==='item'){const i=item(l.targetId);return i?((L.CATS[i.cat]||{}).group||'Other'):'Other'}if(l.fixId)return 'Repairs';return 'House, other'};
+  const bars=(rows)=>{const mx=Math.max(1,...rows.map(r=>r[1]));return rows.length?`<div class="bars">${rows.map(([k,v])=>`<div class="br"><span class="bl">${esc(k)}</span><span class="bt"><i style="width:${Math.max(2,v/mx*100)}%"></i></span><b>${money(v)}</b></div>`).join('')}</div>`:'<div class="empty">Nothing spent.</div>'};
+  const months=Array.from({length:12},(_,i)=>{const k=costYear+'-'+pad2(i+1);return [pd(k+'-01').toLocaleDateString('en-US',{month:'short'}),lg.filter(l=>l.date.startsWith(k)).reduce((a,l)=>a+costOf(l),0)]});
+  const mx=Math.max(1,...months.map(m=>m[1]));
+  return `<div class="spread" style="margin-bottom:20px"><div class="row">${years.map(y=>`<button class="chip ${y===costYear?'on':''}" data-act="cy" data-y="${y}" aria-pressed="${y===costYear}">${y}</button>`).join('')}</div><button class="btn sm" data-act="csv">Export CSV</button></div>
+  <div class="kpis"><div><b>${money(tot)}</b><span>Spent in ${costYear}</span></div><div><b>${lg.filter(l=>costOf(l)>0).length}</b><span>Paid jobs</span></div><div><b>${money(sumBy(l=>l.targetType==='car'?'c':'h').filter(x=>x[0]==='h').reduce((a,x)=>a+x[1],0))}</b><span>House</span></div><div><b>${money(sumBy(l=>l.targetType==='car'?'c':'h').filter(x=>x[0]==='c').reduce((a,x)=>a+x[1],0))}</b><span>Cars</span></div></div>
+  <div class="sect"><h2>By month</h2><div class="months">${months.map(([m,v])=>`<div class="mcol" title="${m}: ${money(v)}"><span class="mv">${v?money(Math.round(v)):''}</span><i style="height:${v?Math.max(3,v/mx*100):0}%"></i><span class="ml">${m}</span></div>`).join('')}</div></div>
+  <div class="cols"><div class="sect"><h2>By area</h2>${bars(sumBy(area))}</div><div class="sect"><h2>By vendor</h2>${bars(sumBy(l=>vendorName(l.vendorId)||'Myself or not set'))}</div></div>
+  <div class="sect"><h2>By house and car</h2>${bars(sumBy(l=>targetName(l.targetType==='car'?'car':'house',l.targetId)))}</div>`}
+function csv(){const q=v=>{v=String(v??'');return /[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v};
+  const rows=[['Date','What','For','Vendor','Parts','Labor','Total','Miles','Notes']].concat(S.log.slice().sort((a,b)=>a.date<b.date?-1:1).map(l=>[l.date,l.title,targetName(l.targetType,l.targetId),vendorName(l.vendorId),l.parts||'',l.labor||'',costOf(l)||'',l.miles||'',l.notes]));
+  dl('house-care-costs-'+todayS()+'.csv',rows.map(r=>r.map(q).join(',')).join('\r\n'),'text/csv')}
+function dl(name,text,type){try{const u=URL.createObjectURL(new Blob([text],{type}));const a=document.createElement('a');a.href=u;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),60000)}catch(e){toast('Could not save the file')}}
+
+/* ---------- SETTINGS ---------- */
+function feedInfo(){try{return JSON.parse(localStorage.getItem(FEEDK)||'null')}catch(e){return null}}
+function vSettings(){const k=gKey(),f=k?'':foundKey(),fi=feedInfo(),st=S.settings;
+  const url=fi&&fi.owner&&fi.gist?IC.feedURL(fi.owner,fi.gist):'';
+  return `<div class="cols"><div>
+  <div class="sect"><h2>Reminders</h2><p class="sub">House Care puts each task on its due day in a "House Care" calendar on your iPhone, with an alert, plus a weekly summary.</p>
+  <form class="grid" data-form="rem"><label>Alert time on the due day<input name="at" type="time" value="${st.remindAt}"></label><label>Weekly summary<select name="dd">${[-1,0,1,2,3,4,5,6].map(d=>`<option value="${d}" ${st.digestDay===d?'selected':''}>${d<0?'Off':['Sundays','Mondays','Tuesdays','Wednesdays','Thursdays','Fridays','Saturdays'][d]}</option>`).join('')}</select></label><label>at<input name="dt" type="time" value="${st.digestAt}"></label><button class="btn">Save</button></form>
+  <h3>Calendar that updates itself</h3>${url?`<p class="sub">On. The calendar is refreshed every time you change something here.${fi.at?' Last sent '+new Date(fi.at).toLocaleString('en-US',{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})+'.':''}${fi.err?' <span class="warnt">Last try failed: '+esc(fi.err)+'</span>':''}</p><div class="row"><a class="btn pri" href="${esc(IC.webcal(url))}">Subscribe in Calendar</a><button class="btn" data-act="feednow">Send now</button><button class="btn bad" data-act="feedoff">Turn off</button></div><p class="sub">After subscribing, open the calendar's settings in the Calendar app and turn <b>Remove Alerts</b> off so the alerts ring.</p>`
+  :`<p class="sub">Uses a private GitHub gist with your own token, like Kids Planner's calendar. Make a token with only the <b>gist</b> permission: <a href="https://github.com/settings/tokens/new?scopes=gist&description=House%20Care%20calendar" target="_blank" rel="noopener">open GitHub</a>. Tasks and dates go in the calendar file; anyone with its link can read it, so keep it to yourself.</p><form class="row" data-form="feed"><input name="t" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Paste the GitHub token" aria-label="GitHub token" style="flex:1;min-width:200px"><button class="btn pri">Turn on</button></form>`}
+  <p class="sub">Or, without GitHub: <button class="linkbtn" data-act="ics90">add the next 90 days to Calendar once</button>.</p></div>
+  <div class="sect" id="gkey"><h2>Gemini reading</h2><p class="sub">Label photos, receipts and inspection reports are read by Google Gemini with your own free key. Only that photo or document goes to Google. Get a key at <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a>, or reuse the one from your other apps.</p>
+  ${k?`<p class="sub">A key ending in ${esc(k.slice(-4))} is saved on this phone. <button class="linkbtn" data-act="keytest">Test it</button> · <button class="linkbtn" data-act="keydel">Remove</button></p>`:''}
+  ${f?`<div class="note">Found a Gemini key from another of your apps on this phone (ending in ${esc(f.slice(-4))}). <button class="btn sm pri" data-act="keyuse">Use it</button></div>`:''}
+  <form class="row" data-form="gkey"><input name="k" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Gemini API key" placeholder="${k?'Paste a new key to replace it':'Paste your Gemini API key'}" style="flex:1;min-width:200px"><button class="btn${k?'':' pri'}">Save key</button></form></div>
+  </div><div>
+  <div class="sect"><h2>Your home</h2><div class="row"><button class="btn" data-act="editprofile">Edit home details</button></div></div>
+  <div class="sect"><h2>Backup</h2><p class="sub">Everything is kept on this phone only. Save a backup file now and then (to Files or iCloud Drive). Photos are not in the backup.</p><div class="row"><button class="btn" data-act="backup">Save backup file</button><label class="btn" style="flex-direction:row">Restore from file<input type="file" id="restore" accept=".json,application/json" hidden></label></div></div>
+  <div class="sect"><h2>Add to your iPhone</h2><p class="sub">In Safari, tap Share, then Add to Home Screen. House Care then opens like an app and works offline.</p></div>
+  <div class="sect"><h2>Start over</h2><button class="btn bad" data-act="wipe">Erase everything on this phone</button></div></div></div>`}
+
+/* ---------- calendar feed ---------- */
+let feedTimer=null;
+function feedSoon(){const fi=feedInfo();if(!fi||!fi.gist)return;clearTimeout(feedTimer);feedTimer=setTimeout(pushFeedNow,4000)}
+function feedText(){return IC.feed({tasks:P(),appts:S.appts,today:todayS(),remindAt:S.settings.remindAt,digestDay:S.settings.digestDay,digestAt:S.settings.digestAt,nameOf:a=>vendorName(a.vendorId)})}
+async function pushFeedNow(){const fi=feedInfo()||{};let tok='';try{tok=localStorage.getItem(TOKK)||''}catch(e){}if(!tok)return;
+  try{const r=await IC.pushFeed(fetch.bind(window),tok,fi.gist||'',feedText());const n={gist:r.gist||fi.gist,owner:r.owner||fi.owner,at:Date.now()};localStorage.setItem(FEEDK,JSON.stringify(n));if(tab==='settings')render();return true}
+  catch(e){fi.err=e.message;try{localStorage.setItem(FEEDK,JSON.stringify(fi))}catch(x){}if(tab==='settings')render();toast(e.message);return false}}
+
+/* ---------- voice ---------- */
+const voiceOK=()=>!!(window.SpeechRecognition||window.webkitSpeechRecognition);
+let rec=null;
+function dVoice(){openDlg(`<h2>Say it or type it</h2><p class="sub">Like "pest guy came today, 120 dollars", "the kitchen faucet is leaking", or "plumber coming Friday at 10".</p>
+  <form data-form="say" class="sect"><textarea name="t" id="saytxt" rows="3" placeholder="What happened?"></textarea><div class="row">${voiceOK()?'<button class="btn" type="button" data-act="listen" id="listenbtn">🎤 Talk</button>':''}<button class="btn pri">Next</button><button class="btn" type="button" data-act="close">Cancel</button></div><div class="vstat" id="vstat" role="status"></div></form>`);
+  if(voiceOK())setTimeout(listen,150)}
+function listen(){const SR=window.SpeechRecognition||window.webkitSpeechRecognition;if(!SR)return;try{if(rec){rec.stop();rec=null;return}rec=new SR();rec.lang='en-US';rec.interimResults=true;rec.continuous=false;
+  const box=$('saytxt'),st=$('vstat'),b=$('listenbtn');const base=box?box.value:'';if(st)st.textContent='Listening...';if(b)b.textContent='Stop';
+  rec.onresult=e=>{let t='';for(let i=0;i<e.results.length;i++)t+=e.results[i][0].transcript;if(box)box.value=(base?base+' ':'')+t};
+  rec.onerror=e=>{if(st)st.textContent=e.error==='not-allowed'?'The microphone is blocked. Allow it in Settings, Safari, Microphone, or type instead.':'Could not hear that. Try again or type it.'};
+  rec.onend=()=>{rec=null;if(b)b.textContent='🎤 Talk';if(st&&/Listening/.test(st.textContent))st.textContent=box&&box.value?'Got it. Tap Next to check it.':''};rec.start()}catch(e){rec=null}}
+function fromVoice(text){const r=V.parse(text,{today:todayS(),vendors:S.vendors,items:S.items.filter(i=>!i.retired),cars:S.cars});
+  if(r.kind==='fix')return dFix({title:r.title,priority:r.priority==='urgent'?'urgent':'soon',status:'open',targetType:r.targetType,targetId:r.targetId,vendorId:r.vendorId,notes:''},true);
+  if(r.kind==='appt')return dAppt({title:r.title,date:r.date,time:r.time,vendorId:r.vendorId},true);
+  // A log: tick tasks it likely covers (same target, words in common, or a vendor plan).
+  const ts=P().filter(t=>t.target===r.targetType&&(t.targetId||'')===(r.targetId||''));const words=r.text.toLowerCase();
+  const pick=ts.filter(t=>{const v=S.custom.find(c=>'c:'+c.id===t.key);if(v&&v.vendorId&&v.vendorId===r.vendorId)return true;return t.title.toLowerCase().split(/\W+/).filter(w=>w.length>4).some(w=>words.includes(w))}).map(t=>t.key);
+  dEntry({title:r.title,date:r.date>todayS()?todayS():r.date,targetType:r.targetType,targetId:r.targetId,tasks:pick,vendorId:r.vendorId,cost:r.cost||'',miles:r.miles||''},true)}
+
+/* ---------- version check ---------- */
+let updBusy=false;
+async function checkUpdate(){if(updBusy||!navigator.onLine)return;updBusy=true;
+  try{const r=await fetch('version.json?t='+Date.now(),{cache:'no-store'});if(!r.ok)return;const v=(await r.json()).v;if(!v||v===APP_VERSION)return;
+    let last=0;try{last=+sessionStorage.getItem('housecare-reloaded')||0}catch(e){}
+    if(Date.now()-last<60e3||dlg.open||(document.activeElement&&document.activeElement.matches('input,textarea,select'))){showUpd();return}
+    try{sessionStorage.setItem('housecare-reloaded',String(Date.now()))}catch(e){}flushNow();location.reload()}catch(e){}finally{updBusy=false}}
+function showUpd(){if($('updbar'))return;const b=document.createElement('button');b.id='updbar';b.className='updbar';b.textContent='A new version of House Care is ready. Tap to update.';b.onclick=()=>{flushNow();location.reload()};document.body.appendChild(b)}
+
+/* ---------- events ---------- */
+function newVendorThen(sel){const name=prompt('Vendor name');if(!name||!name.trim()){sel.value='';return}const v={id:uid(),name:name.trim().slice(0,60),trade:'other',phone:'',email:'',notes:''};S.vendors.push(v);save();sel.insertAdjacentHTML('afterbegin','');sel.innerHTML=vendorOpts(v.id);toast('Vendor added. Add their phone on the Vendors tab.')}
+document.addEventListener('change',async ev=>{const el=ev.target;
+  if(el.matches('select[name=vendor]')&&el.value==='__new')return newVendorThen(el);
+  if(el.dataset.act==='etarget'){const f=el.form;const d=readEntry(f);d.id=f.dataset.id;d.tasks=[];return dEntry(Object.assign({},S.log.find(l=>l.id===d.id)||{},d),!S.log.some(l=>l.id===d.id))}
+  if(el.dataset.act==='hq'){histPick(el.dataset.k,el.value);const row=el.closest('.hrow');if(row&&el.value)row.classList.add('donehq');return}
+  if(el.id==='hphoto'&&el.files[0]){try{const b=await AI.shrink(el.files[0],1400,.8);const id=await putPhoto(b);if(S.profile.photo)delPhoto(S.profile.photo);S.profile.photo=id;save();render()}catch(e){toast(e.message)}return}
+  if(el.id==='rcpt'&&el.files[0]){const st=$('rcptst');try{const b=await AI.shrink(el.files[0],1600,.8);draftPhoto=await putPhoto(b);if(st)st.textContent='Receipt photo added';
+      if(gKey()&&st){st.textContent='Reading the receipt...';try{const txt=await AI.ask(AI.docBody({b64:await AI.toB64(b),mime:'image/jpeg'},{today:todayS(),zip:S.profile.zip,tag:'receipt'}),gKey(),localStorage);const r=AI.toDoc(txt,{today:todayS()});const h=r.history[0];const f=document.querySelector('form[data-form=entry]');
+        if(h&&f){if(!f.title.value)f.title.value=h.title;if(h.cost&&!f.cost.value)f.cost.value=h.cost;if(h.date)f.date.value=h.date;if(h.vendor){let v=S.vendors.find(y=>y.name.toLowerCase()===h.vendor.toLowerCase());if(!v){v={id:uid(),name:h.vendor,trade:'other',phone:h.phone||'',email:'',notes:''};S.vendors.push(v);save();f.vendor.innerHTML=vendorOpts(v.id)}else f.vendor.value=v.id}st.textContent='Filled in from the receipt. Check it.'}else st.textContent='Receipt saved. Gemini could not read a total.'}catch(e){st.textContent='Receipt saved. '+e.message}}}catch(e){toast(e.message)}return}
+  if(el.id==='labelfile'&&el.files[0]){const st=$('labelst');if(st)st.textContent='Reading the label...';try{const b=await AI.shrink(el.files[0],1600,.85);const pid=await putPhoto(b);const f=document.querySelector('form[data-form=item]');if(f)f.photo.value=pid;
+      const txt=await AI.ask(AI.labelBody(await AI.toB64(b),'image/jpeg',{hint:f&&f.name.value}),gKey(),localStorage);const r=AI.toLabel(txt);
+      if(f){if(r.cat!=='other'||!f.cat.value)f.cat.value=r.cat;['brand','model','serial','size'].forEach(k=>{if(r[k])f[k].value=r[k]});if(r.installed&&!f.installed.value)f.installed.value=r.installed;if(r.name&&!f.name.value)f.name.value=r.name;if(r.notes)f.notes.value=[f.notes.value,r.notes].filter(Boolean).join('\n')}
+      if(st)st.textContent=r.brand||r.model?'Filled in from the label. Check it, then Save.':'Could not read much. Try a closer, sharper photo.'}catch(e){if(st)st.textContent=e.message}return}
+  if(el.id==='docfile'&&el.files[0]){const file=el.files[0];busy='Gemini is reading '+file.name+'. Big reports take up to a minute...';render();
+    try{let input,photo='';if(/pdf/.test(file.type)||/\.pdf$/i.test(file.name)){if(file.size>18e6)throw new Error('That PDF is over 18 MB. Try a smaller copy.');input={b64:await AI.toB64(file),mime:'application/pdf'}}else{const b=await AI.shrink(file,2000,.85);photo=await putPhoto(b);input={b64:await AI.toB64(b),mime:'image/jpeg'}}
+      const txt=await AI.ask(AI.docBody(input,{today:todayS(),zip:S.profile.zip,tag:file.name}),gKey(),localStorage);prepReview(AI.toDoc(txt,{today:todayS()}),file.name,photo)}catch(e){toast(e.message)}busy='';render();return}
+  if(el.id==='restore'&&el.files[0]){try{const o=JSON.parse(await el.files[0].text());if(!o||o.app!=='house-care'||!o.data)throw new Error('x');if(!confirm('Replace everything on this phone with this backup from '+(o.at||'').slice(0,10)+'?'))return;const keep=S;try{S=norm(o.data);render();save();toast('Backup restored')}catch(e){S=keep;render();toast('That backup could not be used')}}catch(e){toast('That is not a House Care backup file')}el.value='';return}
+});
+function prepReview(r,src,photo){const have=new Set(S.items.filter(i=>!i.retired).map(i=>i.cat));r.items.forEach(x=>x.dup=x.cat!=='other'&&have.has(x.cat));const lk=new Set(S.log.map(l=>l.date+'|'+l.title.toLowerCase()));r.history=r.history.filter(h=>!lk.has(h.date+'|'+h.title.toLowerCase()));r.source=src;r.photo=photo;docReview=r}
+document.addEventListener('submit',async ev=>{const f=ev.target,k=f.dataset.form;if(!k)return;ev.preventDefault();const fd=new FormData(f),t=todayS();
+  if(k==='setup'){readSetup(f);if(setupStep<SQ.length-1){setupStep++;render();scrollTo(0,0)}else finishSetup();return}
+  if(k==='entry'){const d=readEntry(f);if(!d.title)return toast('Say what was done');const ex=S.log.find(l=>l.id===f.dataset.id);
+    if(ex){Object.assign(ex,d);if(draftPhoto)ex.photo=draftPhoto}else S.log.push(Object.assign({id:uid(),photo:draftPhoto||''},d));
+    if(d.targetType==='car'&&d.miles){const c=car(d.targetId);if(c&&d.date>=(c.milesAt||'')&&d.miles>=c.miles){c.miles=d.miles;c.milesAt=d.date}}
+    d.tasks.forEach(k=>{const c=S.tasks[k];if(c){delete c.snooze;delete c.firstDue}});
+    if(d.fixId){const fx=S.fixes.find(x=>x.id===d.fixId);if(fx){fx.status='done';fx.done=d.date}}
+    S=norm(S);save();closeDlg();render();return toast(d.tasks.length?'Logged. The plan moved '+(d.tasks.length===1?'that task':'those '+d.tasks.length+' tasks')+' ahead.':'Logged')}
+  if(k==='tset'){const kk=f.dataset.k,c=chg(kk),n=+fd.get('n'),u=String(fd.get('u'));const tt=taskBy(kk);
+    if(n>0&&tt&&(n!==tt.every[0]||u!==tt.every[1]))c.every=[n,u];if(fd.has('mi')){const m=num(fd.get('mi'));if(!tt||m!==tt.mi)c.mi=m}
+    const ld=String(fd.get('last')||'');if(ld)c.lastDone=ld;else delete c.lastDone;const nt=String(fd.get('note')||'').trim();if(nt)c.note=nt;else delete c.note;
+    const cu=S.custom.find(x=>'c:'+x.id===kk);if(cu&&c.every){cu.every=c.every;delete c.every}
+    save();toast('Saved');return dTask(kk)}
+  if(k==='fix'){const [tt,ti]=String(fd.get('target')||'house:').split(':');const d={title:String(fd.get('title')).trim(),priority:String(fd.get('priority')),status:String(fd.get('status')),targetType:tt,targetId:ti||'',location:String(fd.get('location')||'').trim(),vendorId:String(fd.get('vendor')||'').replace('__new',''),notes:String(fd.get('notes')||'').trim()};
+    let ex=S.fixes.find(x=>x.id===f.dataset.id);if(ex){if(d.status==='done'&&ex.status!=='done')d.done=t;Object.assign(ex,d)}else{ex=Object.assign({id:uid(),created:t,done:d.status==='done'?t:''},d);S.fixes.push(ex)}
+    S=norm(S);save();closeDlg();render();return toast('Saved')}
+  if(k==='appt'){const d={title:String(fd.get('title')).trim(),date:String(fd.get('date')),time:String(fd.get('time')||''),vendorId:String(fd.get('vendor')||'').replace('__new',''),notes:String(fd.get('notes')||'').trim()};if(!D.test(d.date))return toast('Pick a date');
+    const ex=S.appts.find(x=>x.id===f.dataset.id);if(ex)Object.assign(ex,d);else S.appts.push(Object.assign({id:uid(),done:false},d));S=norm(S);save();closeDlg();render();return toast('Saved'+(feedInfo()?'. It will show in your calendar.':''))}
+  if(k==='item'){const d=readItem(f);let ex=S.items.find(x=>x.id===f.dataset.id);if(ex){if(ex.photo&&d.photo!==ex.photo)delPhoto(ex.photo);Object.assign(ex,d)}else{ex=Object.assign({id:uid(),retired:''},d);S.items.push(ex)}S=norm(S);save();render();toast('Saved');return dItem(S.items.find(x=>x.id===ex.id),false)}
+  if(k==='car'){const d={name:String(fd.get('name')||'').trim(),make:String(fd.get('make')||'').trim(),model:String(fd.get('model')||'').trim(),year:String(fd.get('year')||'').trim(),fuel:String(fd.get('fuel')),perMonth:Math.round(num(fd.get('per'))),inspDue:fd.get('insp')?fd.get('insp')+'-01':'',regDue:fd.get('reg')?fd.get('reg')+'-01':'',winterTires:!!fd.get('wt'),notes:String(fd.get('notes')||'').trim()};const m=Math.round(num(fd.get('miles')));
+    let ex=car(f.dataset.id);if(ex){if(m&&m!==ex.miles){ex.miles=m;ex.milesAt=t}Object.assign(ex,d)}else S.cars.push(Object.assign({id:uid(),miles:m,milesAt:m?t:''},d));S=norm(S);save();closeDlg();render();return toast('Saved')}
+  if(k==='miles'){const c=car(f.dataset.id),m=Math.round(num(fd.get('m')));if(!c||!m)return toast('Type the odometer miles');if(c.miles&&m<c.miles&&!confirm('That is lower than the last reading ('+c.miles.toLocaleString()+'). Save it anyway?'))return;
+    if(c.miles&&c.milesAt&&L.days(c.milesAt,t)>=20&&m>c.miles)c.perMonth=Math.round((m-c.miles)/(L.days(c.milesAt,t)/30.44));c.miles=m;c.milesAt=t;save();render();return toast('Miles saved'+(c.perMonth?'. About '+c.perMonth.toLocaleString()+' a month.':''))}
+  if(k==='vendor'){const d={name:String(fd.get('name')).trim(),trade:String(fd.get('trade')),phone:String(fd.get('phone')||'').trim(),email:String(fd.get('email')||'').trim(),notes:String(fd.get('notes')||'').trim()};let ex=vendor(f.dataset.id);if(ex)Object.assign(ex,d);else{ex=Object.assign({id:uid()},d);S.vendors.push(ex)}
+    const pt=String(fd.get('ptitle')||'').trim(),pn=+fd.get('pn');let cu=S.custom.find(c=>c.vendorId===ex.id);
+    if(pt&&pn>0){if(!cu){cu={id:uid(),target:'house',area:TRADES[ex.trade],who:ex.name,vendorId:ex.id,how:'',mi:0,on:null};S.custom.push(cu)}cu.title=pt;cu.every=[pn,String(fd.get('pu'))];cu.who=ex.name}else if(cu&&!pt){S.custom=S.custom.filter(c=>c!==cu)}
+    S=norm(S);save();closeDlg();render();return toast('Saved')}
+  if(k==='custom'){const tg=String(fd.get('target')||'house:').split(':');const n=+fd.get('n');if(!String(fd.get('title')).trim()||!(n>0))return toast('Give it a name and how often');const bm=+fd.get('bm');
+    S.custom.push({id:uid(),title:String(fd.get('title')).trim(),area:'Custom',target:tg[0]==='house'?'house':tg[1],every:[n,String(fd.get('u'))],on:bm?[[bm,1]]:null,mi:Math.round(num(fd.get('mi'))),who:String(fd.get('who')||'DIY'),how:String(fd.get('how')||'').trim(),vendorId:''});S=norm(S);save();closeDlg();render();return toast('Task added')}
+  if(k==='say'){const tx=String(fd.get('t')||'').trim();if(rec){try{rec.stop()}catch(e){}}if(!tx)return toast('Say or type something first');return fromVoice(tx)}
+  if(k==='rem'){S.settings.remindAt=String(fd.get('at')||'08:00');S.settings.digestDay=+fd.get('dd');S.settings.digestAt=String(fd.get('dt')||'18:00');S=norm(S);save();render();return toast('Saved')}
+  if(k==='gkey'){const v=String(fd.get('k')||'').trim();if(!AI.looksLikeKey(v))return toast('That does not look like a Gemini key. It starts with AIza.');try{localStorage.setItem(KEYK,v)}catch(e){}render();return toast('Gemini key saved')}
+  if(k==='feed'){const v=String(fd.get('t')||'').trim();if(!IC.looksLikeToken(v))return toast('That does not look like a GitHub token. It starts with ghp_ or github_pat_.');try{localStorage.setItem(TOKK,v);localStorage.setItem(FEEDK,JSON.stringify({}))}catch(e){}toast('Making your calendar...');if(await pushFeedNow())toast('Calendar ready. Tap Subscribe in Calendar.');else{try{localStorage.removeItem(FEEDK)}catch(e){}}render();return}
+  if(k==='docpaste'){const tx=String(fd.get('t')||'').trim();if(!tx)return toast('Paste the text first');closeDlg();busy='Gemini is reading the text...';render();try{const txt=await AI.ask(AI.docBody({text:tx},{today:t,zip:S.profile.zip,tag:'pasted text'}),gKey(),localStorage);prepReview(AI.toDoc(txt,{today:t}),'the pasted text','')}catch(e){toast(e.message)}busy='';render();return}
+});
+document.addEventListener('click',async ev=>{const b=ev.target.closest('[data-tab],[data-act]');if(!b)return;
+  if(b.dataset.tab){if(dlg.open)closeDlg();return setTab(b.dataset.tab)}
+  const a=b.dataset.act,id=b.dataset.id,k=b.dataset.k,t=todayS();
+  if(['etarget','hq'].includes(a))return;
+  if(b.tagName==='A')return;
+  ev.preventDefault();
+  switch(a){
+  case 'close':return closeDlg();
+  case 'task':return dTask(k);
+  case 'pf':planFilter=k;return render();
+  case 'cy':costYear=b.dataset.y;return render();
+  case 'csv':return csv();
+  case 'history':return dHistory();
+  case 'digest':{const txt=IC.digest(P(),S.appts,t,x=>vendorName(x.vendorId));return openDlg(`<h2>Week ahead</h2><pre class="digest">${esc(txt)}</pre><div class="row">${navigator.share?'<button class="btn pri" data-act="share" data-t="'+esc(txt)+'">Send it</button>':''}<button class="btn" data-act="close">Close</button></div>`)}
+  case 'share':try{await navigator.share({text:b.dataset.t})}catch(e){}return;
+  case 'done':{const tt=taskBy(k);if(!tt)return;const cu=S.custom.find(c=>'c:'+c.id===k);return dEntry({title:tt.title,date:t,targetType:tt.target,targetId:tt.targetId,tasks:[k],vendorId:cu?cu.vendorId:'',miles:tt.target==='car'?(L.estMiles(car(tt.targetId)||{},t)||''):''},true)}
+  case 'snooze':return openDlg(`<h2>Snooze</h2><p class="sub">${esc(taskBy(k).title)}</p><div class="row">${[[7,'1 week'],[14,'2 weeks'],[30,'1 month'],[90,'3 months']].map(([d,n])=>`<button class="btn" data-act="snz" data-k="${esc(k)}" data-d="${d}">${n}</button>`).join('')}</div><div class="row end"><button class="btn" data-act="task" data-k="${esc(k)}">Back</button></div>`);
+  case 'snz':{const tt=taskBy(k);chg(k).snooze=L.addD(tt.due>t?tt.due:t,+b.dataset.d);if(tt.status==='new')chg(k).firstDue=chg(k).snooze;save();closeDlg();render();return toast('Snoozed to '+fmtD(chg(k).snooze))}
+  case 'toff':chg(k).off=true;save();closeDlg();render();return toast('Turned off. Find it at the bottom of the Plan.');
+  case 'ton':delete chg(k).off;save();return dTask(k);
+  case 'treset':{const c=chg(k);delete c.every;delete c.mi;save();return dTask(k)}
+  case 'tdel':if(!confirm('Delete this task? Its history stays in the log.'))return;S.custom=S.custom.filter(c=>'c:'+c.id!==k);delete S.tasks[k];save();closeDlg();return render();
+  case 'ics1':{const tt=taskBy(k);return dl('house-care-task.ics',IC.one(Object.assign({},tt,{due:tt.due<t?t:tt.due}),'task',S.settings.remindAt),'text/calendar')}
+  case 'ics2':{const x=S.appts.find(y=>y.id===id);return dl('house-care-appointment.ics',IC.one(x,'appt',S.settings.remindAt,vendorName(x.vendorId)),'text/calendar')}
+  case 'ics90':{const end=L.addD(t,90);const ts=P().filter(x=>x.status!=='off'&&x.status!=='new'&&x.due<=end);return dl('house-care-next-90-days.ics',IC.feed({tasks:ts,appts:S.appts,today:t,remindAt:S.settings.remindAt,digestDay:-1,nameOf:x=>vendorName(x.vendorId)}).replace('X-WR-CALNAME:House Care\r\n',''),'text/calendar')}
+  case 'newentry':return dEntry({date:t},true);
+  case 'entry':{const l=S.log.find(x=>x.id===id);return l&&dEntry(l,false)}
+  case 'edel':{const l=S.log.find(x=>x.id===id);if(!l||!confirm('Delete this log entry?'))return;if(l.photo)delPhoto(l.photo);S.log=S.log.filter(x=>x!==l);save();closeDlg();return render()}
+  case 'newfix':return dFix({priority:'soon',status:'open'},true);
+  case 'fix':{const f=S.fixes.find(x=>x.id===id);return f&&dFix(f,false)}
+  case 'fixdone':{const f=S.fixes.find(x=>x.id===id);return dEntry({title:'Fixed: '+f.title,date:t,targetType:f.targetType,targetId:f.targetId,vendorId:f.vendorId,fixId:f.id,tasks:[]},true)}
+  case 'fixdel':if(!confirm('Delete this repair?'))return;S.fixes=S.fixes.filter(x=>x.id!==id);save();closeDlg();return render();
+  case 'newappt':return dAppt({vendorId:b.dataset.v||'',title:b.dataset.v?((S.custom.find(c=>c.vendorId===b.dataset.v)||{}).title||'Visit'):''},true);
+  case 'appt':{const x=S.appts.find(y=>y.id===id);return x&&dAppt(x,false)}
+  case 'appdone':{const x=S.appts.find(y=>y.id===id);x.done=true;save();const cu=S.custom.find(c=>c.vendorId&&c.vendorId===x.vendorId);return dEntry({title:x.title,date:x.date<=t?x.date:t,vendorId:x.vendorId,tasks:cu?['c:'+cu.id]:[]},true)}
+  case 'appdel':if(!confirm('Delete this appointment?'))return;S.appts=S.appts.filter(y=>y.id!==id);save();closeDlg();return render();
+  case 'newitem':return dItem({cat:'other'},true);
+  case 'item':{const i=item(id);return i&&dItem(i,false)}
+  case 'replace':{const i=item(id);if(!confirm('Mark this '+itemName(i)+' as replaced today and add the new one? Its history stays.'))return;i.retired=t;const n={id:uid(),cat:i.cat,name:i.name,brand:'',model:'',serial:'',installed:t,warranty:'',location:i.location,size:i.size,notes:'',manual:'',photo:'',retired:''};S.items.push(n);
+    Object.keys(S.tasks).filter(x=>x.endsWith(':'+i.id)).forEach(x=>{const c=S.tasks[x];if(c.every||c.off||c.note){S.tasks[x.replace(':'+i.id,':'+n.id)]={every:c.every,off:c.off,note:c.note}}});save();render();toast('Add the new one\'s details');return dItem(n,false)}
+  case 'idel':{const i=item(id);if(!confirm('Delete '+itemName(i)+'? Its log entries stay.'))return;if(i.photo)delPhoto(i.photo);S.items=S.items.filter(x=>x.id!==id);save();closeDlg();return render()}
+  case 'suggest':{const i=item(id);b.disabled=true;b.textContent='Asking Gemini...';try{const txt=await AI.ask(AI.suggestBody(i,{today:t,zip:S.profile.zip}),gKey(),localStorage);const s=AI.toSuggest(txt);if(!s.length){toast('No suggestions');return dItem(i,false)}
+      openDlg(`<h2>Suggested for ${esc(itemName(i))}</h2><p class="sub">Tick the ones to add.</p>${s.map((x,j)=>`<label class="ck rv"><input type="checkbox" data-sg="${j}" checked> <span><b>${esc(x.title)}</b><br><span class="sub">${esc(L.everyTxt(x.every))} · ${esc(x.who)}${x.how?' · '+esc(x.how):''}</span></span></label>`).join('')}<div class="row"><button class="btn pri" data-act="sgadd" data-id="${esc(i.id)}">Add ticked</button><button class="btn" data-act="item" data-id="${esc(i.id)}">Back</button></div>`);sgList=s}catch(e){toast(e.message);dItem(i,false)}return}
+  case 'sgadd':{(sgList||[]).forEach((x,j)=>{const c=document.querySelector(`input[data-sg="${j}"]`);if(c&&c.checked)S.custom.push({id:uid(),title:x.title,area:'Custom',target:id,every:x.every,on:x.on,mi:0,who:x.who,how:x.how,vendorId:''})});S=norm(S);save();render();return dItem(item(id),false)}
+  case 'newtask':return openDlg(`<h2>Add your own task</h2><form data-form="custom" class="sect"><label>Task<input name="title" required placeholder="Clean window wells"></label><label>For<select name="target">${targetOpts(b.dataset.target?('item:'+b.dataset.target):'house:')}</select></label>
+    <div class="row"><label style="flex:1">Every<input name="n" type="number" min="1" max="120" value="12"></label><label style="flex:1">&nbsp;<select name="u"><option value="w">weeks</option><option value="mo" selected>months</option><option value="y">years</option></select></label><label style="flex:1">or miles<input name="mi" inputmode="numeric" placeholder="cars only"></label></div>
+    <label>Best month (optional)<select name="bm"><option value="0">Any time</option>${Array.from({length:12},(_,i)=>`<option value="${i+1}">${pd('2026-'+pad2(i+1)+'-01').toLocaleDateString('en-US',{month:'long'})}</option>`).join('')}</select></label>
+    <div class="row"><label style="flex:1">Who<select name="who"><option>DIY</option><option>Pro</option><option>DIY or pro</option></select></label></div><label>Tip<input name="how" placeholder="Optional"></label><div class="row"><button class="btn pri">Add</button><button class="btn" type="button" data-act="close">Cancel</button></div></form>`);
+  case 'newcar':return dCar({fuel:'gas'},true);
+  case 'car':return dCar(car(id),false);
+  case 'cardel':if(!confirm('Remove this car? Its log entries stay.'))return;S.cars=S.cars.filter(c=>c.id!==id);save();closeDlg();return render();
+  case 'newvendor':return dVendor({trade:'plumber'},true);
+  case 'vendor':return dVendor(vendor(id),false);
+  case 'vdel':if(!confirm('Delete this vendor? Their log entries stay.'))return;S.vendors=S.vendors.filter(v=>v.id!==id);S.custom=S.custom.filter(c=>c.vendorId!==id);save();closeDlg();return render();
+  case 'editprofile':setupDraft=null;setupStep=0;editing=true;render();return scrollTo(0,0);
+  case 'setupback':readSetup(b.form||document.querySelector('form[data-form=setup]'));setupStep=Math.max(0,setupStep-1);return render();
+  case 'setupcancel':setupDraft=null;setupStep=0;editing=false;return render();
+  case 'setupcar':{const f=document.querySelector('form[data-form=setup]');readSetup(f);setupDraft.cars=(setupDraft.cars||[]).concat([{fuel:'gas'}]);return render()}
+  case 'setupcardel':{const f=document.querySelector('form[data-form=setup]');readSetup(f);setupDraft.cars.splice(+b.dataset.i,1);return render()}
+  case 'docpaste':return openDlg(`<h2>Paste document text</h2><form data-form="docpaste" class="sect"><textarea name="t" rows="8" placeholder="Paste an inspection report section, an invoice or an email"></textarea><div class="row"><button class="btn pri">Read with Gemini</button><button class="btn" type="button" data-act="close">Cancel</button></div></form>`);
+  case 'docsave':return saveDoc();
+  case 'docdrop':docReview=null;return render();
+  case 'voice':return dVoice();
+  case 'listen':return listen();
+  case 'feednow':toast('Sending...');if(await pushFeedNow())toast('Calendar updated');return;
+  case 'feedoff':if(!confirm('Turn off the calendar? The House Care calendar on your phone stops updating. You can delete it in the Calendar app.'))return;try{localStorage.removeItem(FEEDK);localStorage.removeItem(TOKK)}catch(e){}return render();
+  case 'keyuse':{const f=foundKey();if(f)try{localStorage.setItem(KEYK,f)}catch(e){}toast('Gemini key saved');return render()}
+  case 'keydel':try{localStorage.removeItem(KEYK)}catch(e){}return render();
+  case 'keytest':b.textContent='Testing...';fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=1',{headers:{'x-goog-api-key':gKey()}}).then(r=>toast(r.ok?'The key works':r.status===429?'The key works, but the free limit is used up for now':'Google did not accept this key')).catch(()=>toast('Could not reach Google')).finally(()=>{b.textContent='Test it'});return;
+  case 'backup':return dl('house-care-backup-'+t+'.json',JSON.stringify({app:'house-care',v:1,at:new Date().toISOString(),data:S},null,1),'application/json');
+  case 'wipe':if(!confirm('Erase everything House Care saved on this phone? Save a backup first if you might want it.'))return;if(!confirm('Really erase it all?'))return;S=BLANK();try{localStorage.removeItem(KEY)}catch(e){}setupDraft=null;setupStep=0;save();return setTab('home');
+  }
+});
+let sgList=null;
+$('fab').addEventListener('click',e=>{e.stopPropagation();dVoice()},true);
+
+/* ---------- start ---------- */
+loadLocal();safeRender();
+if('serviceWorker' in navigator){try{navigator.serviceWorker.register('sw.js').then(r=>{try{r.update()}catch(e){}}).catch(()=>{})}catch(e){}}
+checkUpdate();feedSoon();
+window.__hc={get S(){return S},set S(v){S=norm(v);render()},P,render};
+}

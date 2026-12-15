@@ -1,1 +1,43 @@
-# house-care
+# House Care
+
+A proactive maintenance plan for your house and cars, on your phone. Describe your home once (systems, appliances, outside, cars) and House Care works out what needs doing and when, reminds you on the day, and keeps the history and costs.
+
+**Your data stays on your phone.** Everything is saved in the browser's storage on the device, with a backup file you can save. Nothing personal is stored in this repository. Gemini reading sends only that photo or document to Google with your own API key. The optional calendar feed is a secret GitHub gist made with your own token.
+
+## What it does
+
+| Area | What you get |
+| --- | --- |
+| Setup | Five short steps: your home, heating and water, outside, appliances, cars. Every answer is optional except the ZIP code, which sets the season timing (freezing winters or not) |
+| Plan | A task list built from a library of about 80 routine tasks, switched on by what you have: furnace filter, AC and furnace tune-ups, water heater flush, sump pump test, dryer vent, gutters, outdoor spigots before the freeze, smoke alarms, and more. Each has how often, the best time of year, DIY or pro, and rough time and cost. Change how often, snooze, turn off, or add your own |
+| Cars | Gas, hybrid or electric. Tasks go by date or miles, whichever comes first, using your monthly mileage. Electric cars skip oil and get Tesla's own intervals; New Jersey inspection only for gas cars |
+| House | Every system and appliance with brand, model, serial, age and warranty. Snap the label and Gemini fills it in. Shows when an item is near the end of its usual life. "Replaced it" keeps the old one's history |
+| Jump-start | Upload a home inspection report, invoice or receipt (PDF, photo or pasted text). Gemini finds systems, past work with dates and costs, and repairs still to do; you review before saving |
+| Log | Work done (with parts, labor, receipt photo), a Fix list for things that broke, and appointments |
+| Voice | Tap the mic and say "pest guy came today, 120 dollars", "the kitchen faucet is leaking", or "plumber coming Friday at 10". The app fills in the form for you to check. Speech is turned into text by Safari and read by simple rules on the phone |
+| Vendors | Contacts by trade with call, text and email, regular visit plans (quarterly pest, weekly lawn), history and total spent |
+| Costs | Spend by year, month, area, vendor, and house versus each car. Export to CSV |
+| Reminders | A "House Care" calendar on the iPhone: each task on its due day with an alert, appointments with alerts the day before and an hour before, and a weekly summary |
+
+## Use it
+
+Open https://chandrukk.github.io/house-care/ in Safari, tap Share, then **Add to Home Screen**.
+
+- **Gemini key:** Settings, Gemini reading. Get a free key at https://aistudio.google.com/apikey or reuse the one from your other apps.
+- **Calendar:** Settings, Reminders. Make a GitHub token with only the **gist** permission, paste it, tap **Subscribe in Calendar**, then turn **Remove Alerts** off for that calendar in the Calendar app.
+- **Backup:** Settings, **Save backup file**. Photos are not in the backup.
+
+## Code
+
+No build step. `library.js` (task library and plan engine), `voice-parse.js`, `ai.js` (Gemini), `ics.js` (calendar), `app.js` (screens).
+
+```
+python3 -m http.server 8000      # then open http://localhost:8000
+for f in tests/*.js; do node $f; done
+```
+
+## Releasing
+
+Bump the version together in `APP_VERSION` (app.js), `version.json`, the `?v=` on the tags in index.html, and the cache name in sw.js. The home-screen app checks `version.json` when it comes to the front and reloads itself.
+
+Task intervals are common guidance (NAHB, insurer checklists, Tesla's maintenance page, NJ MVC). Always follow your own manuals.

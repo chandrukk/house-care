@@ -1,0 +1,22 @@
+// Run with: node tests/voice-parse.test.js
+const assert = require('assert');
+const V = require('../voice-parse.js');
+let n = 0;
+const c = { today: '2026-12-14', vendors: [{ id: 'v1', name: 'Bugs Away', trade: 'pest' }, { id: 'v2', name: 'Joe Smith', trade: 'plumber' }], items: [{ id: 'f1', cat: 'furnace', name: 'Furnace' }, { id: 'w1', cat: 'waterheater', name: 'Water heater' }], cars: [{ id: 'c1', name: 'Accord', make: 'Honda' }, { id: 'c2', name: 'Tesla', make: 'Tesla' }] };
+const P = (t) => V.parse(t, c);
+let r = P('pest guy came today, 120 dollars');
+assert.deepStrictEqual([r.kind, r.date, r.cost, r.vendorId, r.targetType], ['log', '2026-12-14', 120, 'v1', 'house']); n++;
+r = P('the kitchen faucet is leaking'); assert.strictEqual(r.kind, 'fix'); assert.strictEqual(r.vendorId, 'v2'); n++;
+r = P('no heat in the house'); assert.strictEqual(r.kind, 'fix'); assert.strictEqual(r.priority, 'urgent'); n++;
+r = P('plumber coming friday at 10'); assert.deepStrictEqual([r.kind, r.date, r.time], ['appt', '2026-12-18', '10:00']); n++;
+r = P('Joe is scheduled for next Monday at 2'); assert.deepStrictEqual([r.kind, r.date, r.time, r.vendorId], ['appt', '2026-12-21', '14:00', 'v2']); n++;
+r = P('oil change on the honda yesterday at 63,500 miles $89');
+assert.deepStrictEqual([r.kind, r.date, r.cost, r.miles, r.targetType, r.targetId, r.title], ['log', '2026-12-13', 89, 63500, 'car', 'c1', 'Oil change on the honda']); n++;
+r = P('tesla tires rotated at 31k miles'); assert.deepStrictEqual([r.miles, r.targetId], [31000, 'c2']); n++;
+r = P('furnace guy did the tune-up last tuesday, paid 180'); assert.deepStrictEqual([r.date, r.cost, r.targetId], ['2026-12-08', 180, 'f1']); n++;
+r = P('flushed the water heater on Nov 3'); assert.deepStrictEqual([r.date, r.targetId], ['2026-11-03', 'w1']); n++;
+r = P('gutters cleaned on Dec 20'); assert.strictEqual(r.date, '2025-12-20', 'a log date without a year is in the past'); n++;
+r = P('gutters cleaned two weeks ago two hundred fifty dollars'); assert.deepStrictEqual([r.date, r.cost, r.title], ['2026-11-30', 250, 'Gutters cleaned']); n++;
+r = P('roofer coming on Jan 5'); assert.deepStrictEqual([r.kind, r.date], ['appt', '2027-01-05']); n++;
+assert.strictEqual(V.findCost(' at 3 pm '), 0); n++;
+console.log('voice-parse: ' + n + ' checks passed');

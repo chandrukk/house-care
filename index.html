@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#2f5d50">
+  <meta name="description" content="A proactive maintenance plan for your house and cars.">
+  <title>House Care</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="House Care">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Outfit:wght@500;600;700&family=Inter:wght@400;500;600&display=swap">
+  <link rel="stylesheet" href="styles.css?v=1">
+</head>
+<body>
+<header class="band pad">
+  <div class="bandrow">
+    <div><h1>House Care</h1><div class="date" id="today"></div></div>
+    <div id="stat"></div>
+  </div>
+</header>
+<nav class="pad"><div class="in" id="tabs"></div></nav>
+<main class="pad" id="main"></main>
+<dialog id="dlg"><div class="dlg" id="dlgbody"></div></dialog>
+<div class="toast" id="toast" hidden></div>
+<button class="fab" id="fab" aria-label="Say or type what happened" hidden><svg viewBox="0 0 24 24" width="28" height="28" aria-hidden="true"><path fill="currentColor" d="M12 15a3.5 3.5 0 0 0 3.5-3.5v-6a3.5 3.5 0 1 0-7 0v6A3.5 3.5 0 0 0 12 15Zm6-3.5a1 1 0 1 0-2 0 4 4 0 0 1-8 0 1 1 0 1 0-2 0 6 6 0 0 0 5 5.91V20H8.5a1 1 0 1 0 0 2h7a1 1 0 1 0 0-2H13v-2.59a6 6 0 0 0 5-5.91Z"/></svg></button>
+<script src="library.js?v=1"></script>
+<script src="voice-parse.js?v=1"></script>
+<script src="ai.js?v=1"></script>
+<script src="ics.js?v=1"></script>
+<script src="app.js?v=1"></script>
+</body>
+</html>
