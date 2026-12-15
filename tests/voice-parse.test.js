@@ -19,4 +19,11 @@ r = P('gutters cleaned on Dec 20'); assert.strictEqual(r.date, '2025-12-20', 'a 
 r = P('gutters cleaned two weeks ago two hundred fifty dollars'); assert.deepStrictEqual([r.date, r.cost, r.title], ['2026-11-30', 250, 'Gutters cleaned']); n++;
 r = P('roofer coming on Jan 5'); assert.deepStrictEqual([r.kind, r.date], ['appt', '2027-01-05']); n++;
 assert.strictEqual(V.findCost(' at 3 pm '), 0); n++;
+const c2 = Object.assign({}, c, { items: c.items.concat([{ id: 'd1', cat: 'dishwasher', name: 'Dishwasher' }]) });
+r = V.parse('dishwasher not draining', c2); assert.deepStrictEqual([r.kind, r.targetId], ['fix', 'd1']); n++;
+r = P('furnace tune up last week $150'); assert.deepStrictEqual([r.kind, r.date, r.cost, r.title], ['log', '2026-12-07', 150, 'Furnace tune up']); n++;
+r = P('pest guy coming on the 20th'); assert.deepStrictEqual([r.kind, r.date, r.title], ['appt', '2026-12-20', 'Pest guy coming']); n++;
+r = P('pest guy coming on the 3rd'); assert.strictEqual(r.date, '2027-01-03'); n++;
+r = P('paid 45.50 for gutter cleaning'); assert.deepStrictEqual([r.cost, r.title], [45.5, 'Gutter cleaning']); n++;
+r = P('washer was 300'); assert.deepStrictEqual([r.kind, r.cost, r.title], ['log', 300, 'Washer']); n++;
 console.log('voice-parse: ' + n + ' checks passed');

@@ -60,4 +60,9 @@ assert.strictEqual(L.plan(S, T)[0].key, 'filter:f'); n++;
 
 assert.ok(/budget/.test(L.ageNote({ cat: 'waterheater', installed: '2010' }, T))); assert.strictEqual(L.ageNote({ cat: 'washer' }, T), ''); n++;
 assert.strictEqual(L.addM('2026-01-31', 1), '2026-02-28'); n++;
+// A season that just passed is due now for a new home, not weeks overdue
+S = base(); t = find(L.plan(S, T), 'leaves'); assert.strictEqual(t.due, T); assert.strictEqual(t.status, 'soon'); n++;
+// Miles with no monthly figure still move toward due (1,000 a month assumed)
+S = base(); S.cars = [{ id: 'g', make: 'Honda', fuel: 'gas', miles: 70000, milesAt: T }]; S.log = [{ date: '2026-10-01', tasks: ['oil:g'], miles: 60000 }];
+t = find(L.plan(S, T), 'oil:g'); assert.ok(t.milesLeft < 0 && t.status === 'overdue'); n++;
 console.log('library: ' + n + ' checks passed');

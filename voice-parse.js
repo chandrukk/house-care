@@ -44,6 +44,10 @@
     if (/\byesterday\b/.test(t)) return { date: addD(today, -1), past: true };
     if (/\btomorrow\b/.test(t)) return { date: addD(today, 1), future: true };
     if (/\b(today|this morning|this afternoon|tonight|just now)\b/.test(t)) return { date: today };
+    if (/\blast week\b/.test(t)) return { date: addD(today, -7), past: true };
+    if (/\bnext week\b/.test(t)) return { date: addD(today, 7), future: true };
+    if (/\blast month\b/.test(t)) { const d = pd(today); d.setMonth(d.getMonth() - 1); return { date: ymd(d), past: true }; }
+    { const o = t.match(/\b(?:on )?the (\d{1,2})(?:st|nd|rd|th)\b/); if (o && +o[1] >= 1 && +o[1] <= 31) { const d = today.slice(0, 8) + pad2(+o[1]); return { date: d, dayOnly: true }; } }
     if ((m = t.match(/\b(\d+|a|one|two|three|four|five|six)\s+(day|week|month)s?\s+ago\b/))) {
       const n = m[1] === 'a' ? 1 : num(m[1]); const k = m[2];
       if (k === 'day') return { date: addD(today, -n), past: true };
@@ -106,7 +110,7 @@
     const dt = findDate(t, today);
     out.time = findTime(t);
     // What kind of note is it?
-    const fixW = /\b(leak(s|ing|y)?|broke(n)?|not working|doesn'?t work|stopped working|won'?t (start|turn|drain|heat|cool|close|open)|clogged|crack(ed)?|drip(ping|s)?|needs? (fixing|repair)|fix the|repair the|noisy|making (a )?noise|smells?|no (heat|hot water|power|water)|flood(ed|ing)?)\b/;
+    const fixW = /\b(leak(s|ing|y)?|broke(n)?|not working|doesn'?t work|stopped working|won'?t (start|turn|drain|heat|cool|close|open|flush|spin|dry)|(not|isn'?t|is not|aren'?t|stopped) (draining|working|cooling|heating|starting|closing|opening|flushing|spinning|drying|turning on)|broke down|out of order|clogged|crack(ed)?|drip(ping|s)?|needs? (fixing|repair)|fix the|repair the|noisy|making (a )?noise|smells?|no (heat|hot water|power|water)|flood(ed|ing)?)\b/;
     const apptW = /\b(coming|will come|scheduled|schedule|appointment|booked|is due to come|visit on|to come)\b/;
     const doneW = /\b(came|come by|was here|did|done|finished|replaced|changed|cleaned|serviced|paid|installed|fixed|repaired|flushed|rotated|tested|mowed)\b/;
     if (apptW.test(t) && !(/\bcame\b/.test(t))) out.kind = 'appt';
@@ -116,6 +120,11 @@
     if (out.kind === 'appt' && dt && dt.date < today && dt.wd) out.date = addD(dt.date, 7);
     if (out.kind === 'appt' && !dt) out.date = '';
     // A month and day said without a year: logs are in the past, appointments are ahead.
+    if (dt && dt.dayOnly) {
+      const mv = (n) => { const d = pd(out.date.slice(0, 8) + '01'); d.setMonth(d.getMonth() + n); return ymd(d).slice(0, 8) + out.date.slice(8); };
+      if (out.kind === 'log' && out.date > today) out.date = mv(-1);
+      if (out.kind === 'appt' && out.date < today) out.date = mv(1);
+    }
     if (dt && dt.noYear) {
       if (out.kind === 'log' && out.date > today) out.date = (+out.date.slice(0, 4) - 1) + out.date.slice(4);
       if (out.kind === 'appt' && out.date < today) out.date = (+out.date.slice(0, 4) + 1) + out.date.slice(4);
@@ -146,8 +155,8 @@
   function titleFrom(raw, o) {
     let s = ' ' + raw + ' ';
     s = s.replace(/\$\s?\d[\d,]*(\.\d+)?/g, ' ').replace(/\b\d[\d,]*(\.\d+)?\s*(dollars|bucks|usd)\b/gi, ' ')
-      .replace(/\b(and )?(i )?(paid|it cost|cost|charged)\b.*$/i, ' ')
-      .replace(/\b(today|yesterday|tomorrow|this (morning|afternoon)|tonight|just now|day before yesterday)\b/gi, ' ')
+      .replace(/\b(and )?(i )?(paid|it cost|cost|charged|was)\b\s*(\$?\s?\d[\d,]*(\.\d+)?)?\s*(for\b)?/gi, ' ')
+      .replace(/\b(today|yesterday|tomorrow|this (morning|afternoon)|tonight|just now|day before yesterday|(last|next) (week|month))\b/gi, ' ').replace(/\b(on )?the \d{1,2}(st|nd|rd|th)\b/gi, ' ')
       .replace(/\b((?:(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|and|a)[\s-]*)+)(dollars|bucks)\b/gi, ' ')
       .replace(/\b(on\s+)?(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+\d{1,2}(st|nd|rd|th)?(,?\s+\d{4})?\b/gi, ' ').replace(/\b(on\s+)?\d{1,2}\/\d{1,2}(\/\d{2,4})?\b/g, ' ')
       .replace(/\b(at\s+)?\d[\d,]*\s*(miles|mi)\b/gi, ' ').replace(/\b(at\s+)?\d{1,3}\s*k\s*miles\b/gi, ' ')

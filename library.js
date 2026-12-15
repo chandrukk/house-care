@@ -224,15 +224,14 @@
       else if (anchor) { due = anchor; why = 'anchor'; }
       else if (tpl.since && tpl.since(p)) { due = stepDue(tpl.since(p), every); why = 'installed'; }
       else if (target.since && !t.on && stepDue(target.since, every) >= today) { due = stepDue(target.since, every); why = 'installed'; }
-      else if (t.on) { due = nextOn(t.on, addD(today, -31)); why = 'season'; }
+      else if (t.on) { due = nextOn(t.on, addD(today, -31)); why = 'season'; if (due < today) due = today; }
       else { due = today; why = 'new'; }
       // Miles: whichever comes first.
       if (t.mi && extra && extra.type === 'car') {
-        const car = extra.car, now = estMiles(car, today), per = +car.perMonth || 0;
+        const car = extra.car, now = estMiles(car, today), per = +car.perMonth || 1000;
         if (t.lastMiles) {
           t.dueMiles = t.lastMiles + t.mi; t.milesLeft = t.dueMiles - now;
           if (per > 0) { const mDue = addD(today, Math.round(t.milesLeft / per * 30.44)); if (mDue < due) { due = mDue; why = why === 'new' ? 'miles' : why + '+miles'; } }
-          else if (t.milesLeft <= 0 && due > today) due = today;
         }
       }
       if (isDate(ch.snooze) && ch.snooze > due) { due = ch.snooze; t.snoozed = true; }
