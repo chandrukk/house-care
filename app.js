@@ -320,8 +320,8 @@ function readItem(f){const fd=new FormData(f);const o={};['cat','name','brand','
 function vDocReview(){const r=docReview;const pk=Object.entries(r.profile||{});
   const ck=(sec,i,on,txt,sub)=>`<label class="ck rv"><input type="checkbox" data-rv="${sec}" data-i="${i}" ${on?'checked':''}> <span><b>${esc(txt)}</b>${sub?`<br><span class="sub">${esc(sub)}</span>`:''}</span></label>`;
   let h=`<div class="review"><h3>Check what Gemini found${r.source?' in '+esc(r.source):''}</h3><p class="sub">Untick anything wrong. Nothing is saved until you tap Save.</p>`;
-  if(pk.length)h+=`<h4>About the house</h4>`+pk.map(([k,v],i)=>ck('p',k,true,k+': '+v,S.profile[k]&&S.profile[k]!==v?'Now: '+S.profile[k]:'')).join('');
-  if(r.items.length)h+=`<h4>Systems and appliances (${r.items.length})</h4>`+r.items.map((x,i)=>ck('i',i,!x.dup,(x.name||L.CATS[x.cat].name),[x.brand,x.model,x.installed&&'from '+x.installed,x.location,x.dup&&'You already have one of these: ticking adds its details to it'].filter(Boolean).join(' · '))).join('');
+  if(pk.length)h+=`<h4>About the house</h4>`+pk.map(([k,v],i)=>ck('p',k,true,({built:'Year built',beds:'Bedrooms',baths:'Bathrooms',sqft:'Square feet',heat:'Heating',fuel:'Heating fuel',cool:'Cooling',basement:'Basement',water:'Water',sewer:'Sewer',roof:'Roof'}[k]||k)+': '+v,S.profile[k]&&S.profile[k]!==v?'Now: '+S.profile[k]:'')).join('');
+  if(r.items.length)h+=`<h4>Systems and appliances (${r.items.length})</h4>`+r.items.map((x,i)=>ck('i',i,true,(x.name||L.CATS[x.cat].name),[x.brand,x.model,x.installed&&'from '+x.installed,x.location,x.dup&&'You already have one of these: ticking adds its details to it'].filter(Boolean).join(' · '))).join('');
   if(r.history.length)h+=`<h4>Work already done (${r.history.length})</h4>`+r.history.map((x,i)=>ck('h',i,true,x.title,[fmtD(x.date),x.cost&&money(x.cost),x.vendor].filter(Boolean).join(' · '))).join('');
   if(r.issues.length)h+=`<h4>Repairs to add to the Fix list (${r.issues.length})</h4>`+r.issues.map((x,i)=>ck('f',i,x.priority!=='later',x.title,[PRI[x.priority],x.location,x.notes].filter(Boolean).join(' · '))).join('');
   if(!pk.length&&!r.items.length&&!r.history.length&&!r.issues.length)h+=`<div class="note">Gemini found nothing it could use in that document.</div>`;
@@ -330,9 +330,18 @@ function saveDoc(){const r=docReview;const on=(s,i)=>{const el=document.querySel
   Object.entries(r.profile||{}).forEach(([k,v])=>{if(on('p',k)){S.profile[k]=v;n++}});
   r.items.forEach((x,i)=>{if(!on('i',i))return;const ex=S.items.find(y=>!y.retired&&y.cat===x.cat&&x.cat!=='other');if(ex){['brand','model','installed','location'].forEach(k=>{if(x[k]&&!ex[k])ex[k]=x[k]});if(x.notes)ex.notes=[ex.notes,x.notes].filter(Boolean).join('\n')}else S.items.push(Object.assign({id:uid(),serial:'',warranty:'',size:'',manual:'',photo:'',retired:''},x,{name:x.name||L.CATS[x.cat].name}));n++});
   r.history.forEach((x,i)=>{if(!on('h',i))return;let vid='';if(x.vendor){let v=S.vendors.find(y=>y.name.toLowerCase()===x.vendor.toLowerCase());if(!v){v={id:uid(),name:x.vendor,trade:'other',phone:x.phone||'',email:'',notes:''};S.vendors.push(v)}vid=v.id}
-    const it=x.cat!=='other'?S.items.find(y=>!y.retired&&y.cat===x.cat):null;S.log.push({id:uid(),date:x.date,title:x.title,targetType:it?'item':'house',targetId:it?it.id:'',tasks:[],vendorId:vid,parts:0,labor:0,cost:x.cost||0,miles:0,notes:r.source?'From '+r.source:'',photo:r.photo||'',fixId:''});n++});
+    const it=x.cat!=='other'?S.items.find(y=>!y.retired&&y.cat===x.cat):null;S.log.push({id:uid(),date:x.date,title:x.title,targetType:it?'item':'house',targetId:it?it.id:'',tasks:guessTasks(x.title,it?'item':'house',it?it.id:''),vendorId:vid,parts:0,labor:0,cost:x.cost||0,miles:0,notes:r.source?'From '+r.source:'',photo:r.photo||'',fixId:''});n++});
   r.issues.forEach((x,i)=>{if(!on('f',i))return;S.fixes.push({id:uid(),title:x.title,priority:x.priority,status:'open',targetType:'house',targetId:'',vendorId:'',location:x.location,notes:x.notes,created:todayS(),done:''});n++});
   S=norm(S);docReview=null;save();render();toast(n?'Saved '+n+(n===1?' thing':' things'):'Nothing saved')}
+
+// Tasks a free-text log title probably covers: same target and a shared word like "filter" or "tune".
+const STOP=new Set(['the','and','check','clean','change','replace','with','from','test','service','your','for','house','outside']);
+const stem=x=>x.replace(/(ing|ed|es|s)$/,'');
+const wordsOf=t=>String(t).toLowerCase().split(/[^a-z]+/).filter(x=>x.length>2&&!STOP.has(x)&&!['guy','came','did','done','was','got','had','paid'].includes(x)).map(stem);
+function guessTasks(title,type,id){const w=wordsOf(title);if(!w.length)return [];
+  const c=P().filter(t=>t.target===type&&(t.targetId||'')===(id||'')&&t.status!=='off');const n={};c.forEach(t=>new Set(wordsOf(t.title)).forEach(x=>n[x]=(n[x]||0)+1));
+  // A word every task shares (like "furnace" on the furnace) says nothing about which task it was.
+  return c.filter(t=>wordsOf(t.title).some(x=>w.includes(x)&&(c.length<2||n[x]<c.length))).map(t=>t.key).slice(0,3)}
 
 /* ---------- CARS ---------- */
 function vCars(){const t=todayS();
@@ -435,8 +444,9 @@ function fromVoice(text){const r=V.parse(text,{today:todayS(),vendors:S.vendors,
   if(r.kind==='fix')return dFix({title:r.title,priority:r.priority==='urgent'?'urgent':'soon',status:'open',targetType:r.targetType,targetId:r.targetId,vendorId:r.vendorId,notes:''},true);
   if(r.kind==='appt')return dAppt({title:r.title,date:r.date,time:r.time,vendorId:r.vendorId},true);
   // A log: tick tasks it likely covers (same target, words in common, or a vendor plan).
-  const ts=P().filter(t=>t.target===r.targetType&&(t.targetId||'')===(r.targetId||''));const words=r.text.toLowerCase();
-  const pick=ts.filter(t=>{const v=S.custom.find(c=>'c:'+c.id===t.key);if(v&&v.vendorId&&v.vendorId===r.vendorId)return true;return t.title.toLowerCase().split(/\W+/).filter(w=>w.length>4).some(w=>words.includes(w))}).map(t=>t.key);
+  const ts=P().filter(t=>t.target===r.targetType&&(t.targetId||'')===(r.targetId||''));
+  const plan=ts.filter(t=>{const v=S.custom.find(c=>'c:'+c.id===t.key);return v&&v.vendorId&&v.vendorId===r.vendorId}).map(t=>t.key);
+  const pick=plan.length?plan:guessTasks(r.title,r.targetType,r.targetId);
   dEntry({title:r.title,date:r.date>todayS()?todayS():r.date,targetType:r.targetType,targetId:r.targetId,tasks:pick,vendorId:r.vendorId,cost:r.cost||'',miles:r.miles||''},true)}
 
 /* ---------- version check ---------- */
