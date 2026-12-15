@@ -150,8 +150,108 @@
     if (!s && /fetch|network|load/i.test(m)) return new Error('Could not reach Gemini. Check your connection and try again.');
     return new Error('Gemini could not read it: ' + m);
   }
+
+  // ---------- On-demand help for one task (v3) ----------
+  // guide: what the job involves, ways to get it done, DIY steps and parts, and a rough local pro price (Google Search grounding).
+  // pros: the top 2 local businesses that serve the ZIP (Google Maps grounding).
+  const GMODEL_KEY = 'housecare-gemini-gmodel';
+  function loose(text) {
+    const j = parseJson(text); if (j) return j;
+    const s = String(text || ''), a = s.indexOf('{'), b = s.lastIndexOf('}');
+    if (a < 0 || b <= a) return null;
+    try { return JSON.parse(s.slice(a, b + 1)); } catch (e) { return null; }
+  }
+  const num = (v) => { const n = typeof v === 'number' ? v : parseFloat(String(v == null ? '' : v).replace(/[$,~]/g, '')); return Number.isFinite(n) ? n : 0; };
+  function aboutTxt(ctx) {
+    return [ctx.thing ? 'It is for: ' + ctx.thing + '.' : '', ctx.where ? 'Where: ' + ctx.where + '.' : '', ctx.home ? 'The home: ' + ctx.home + '.' : '', ctx.note ? 'Owner note: ' + ctx.note + '.' : ''].filter(Boolean).join(' ');
+  }
+  function guideBody(ctx) {
+    const p = ['You help a homeowner with one maintenance or repair job. Today is ' + ctx.today + '. The home is in US ZIP code ' + ctx.zip + '.',
+      'The job: "' + ctx.title + '"' + (ctx.kind === 'fix' ? ' (something that needs fixing).' : ' (routine maintenance).'), aboutTxt(ctx),
+      'Search the web for current local prices near that ZIP code. Then answer with ONLY one JSON object, no other text, in this shape:',
+      '{"summary":"1 or 2 plain sentences: what this job is and why it matters",',
+      '"pro_does":"what a pro actually does on this visit, in 1 or 2 sentences",',
+      '"options":[{"way":"short name of one way to get it done, e.g. Do it yourself, Gas station air pump, Tire shop, Local mechanic, Hire a pro","cost":"price as text like $0, $2, or $150 to $300","note":"one short line"}],',
+      '"pro_cost":{"low":number,"high":number,"unit":"per visit, per hour, per window, etc.","notes":"what moves the price, one line"},',
+      '"diy":{"ok":true or false,"difficulty":"Easy, Moderate, Hard or Pro only","time":"like 20 minutes","steps":["short step"],"tools":[{"name":"tool","cost":number}],"parts":[{"name":"part or supply","cost":number}],"safety":"one line, or empty"},',
+      '"call_pro_when":"when to stop and call a pro, one line",',
+      '"business_type":"the kind of local business to search for on a map to hire for this, e.g. air duct cleaning service, tire shop, plumber"}',
+      'Rules: 2 to 4 options, cheapest first. Prices are rough ranges in US dollars for that area today; use 0 when free and leave pro_cost at 0 and 0 if no one would hire this out. Steps: at most 8, short and in order. If DIY is unsafe or needs a license, set ok to false and keep steps empty. Plain words, no brand promotion.'];
+    return { contents: [{ role: 'user', parts: [{ text: p.filter(Boolean).join('\n') }] }], tools: [{ google_search: {} }], generationConfig: { temperature: 0.3 } };
+  }
+  function sources(meta) {
+    const out = [], seen = {};
+    ((meta && meta.groundingChunks) || []).forEach((c) => { const w = c && (c.web || c.maps); if (!w || !/^https:\/\//.test(w.uri || '') || seen[w.uri]) return; seen[w.uri] = 1; out.push({ uri: w.uri, title: str(w.title || w.uri, 80) }); });
+    return out.slice(0, 6);
+  }
+  function toGuide(text, meta) {
+    const j = loose(text); if (!j || typeof j !== 'object') return null;
+    const d = j.diy && typeof j.diy === 'object' ? j.diy : {};
+    const things = (a) => (Array.isArray(a) ? a : []).slice(0, 10).map((x) => typeof x === 'string' ? { name: str(x, 60), cost: 0 } : { name: str(x && x.name, 60), cost: Math.max(0, Math.round(num(x && x.cost))) }).filter((x) => x.name);
+    let lo = Math.max(0, Math.round(num(j.pro_cost && j.pro_cost.low))), hi = Math.max(0, Math.round(num(j.pro_cost && j.pro_cost.high)));
+    if (hi && lo > hi) [lo, hi] = [hi, lo]; if (lo && !hi) hi = lo; if (hi > 200000) lo = hi = 0;
+    const g = {
+      summary: str(j.summary, 400), proDoes: str(j.pro_does, 300),
+      options: (Array.isArray(j.options) ? j.options : []).slice(0, 5).map((o) => ({ way: str(o && o.way, 50), cost: str(o && o.cost, 40), note: str(o && o.note, 140) })).filter((o) => o.way),
+      proCost: { low: lo, high: hi, unit: str(j.pro_cost && j.pro_cost.unit, 40), notes: str(j.pro_cost && j.pro_cost.notes, 200) },
+      diy: { ok: d.ok !== false && d.ok !== 'false', difficulty: str(d.difficulty, 20), time: str(d.time, 30), steps: (Array.isArray(d.steps) ? d.steps : []).slice(0, 10).map((s) => str(s, 200)).filter(Boolean), tools: things(d.tools), parts: things(d.parts), safety: str(d.safety, 200) },
+      callPro: str(j.call_pro_when, 200), business: str(j.business_type, 60),
+      sources: sources(meta), suggest: meta && meta.searchEntryPoint && typeof meta.searchEntryPoint.renderedContent === 'string' ? meta.searchEntryPoint.renderedContent.slice(0, 20000) : '',
+    };
+    if (!g.diy.ok) g.diy.steps = [];
+    if (!g.summary && !g.options.length && !g.proCost.high) return null;
+    return g;
+  }
+  function prosBody(ctx) {
+    const p = ['Find the 2 best local businesses that a homeowner in US ZIP code ' + ctx.zip + ' could hire for this job: "' + ctx.title + '".',
+      'Kind of business: ' + (ctx.business || 'the right local trade for this job') + '. ' + aboutTxt(ctx),
+      'Use Google Maps. Only pick businesses that serve that ZIP code and are based within about 40 minutes\' drive of it; closer is better. Never pick one far away.',
+      'Prefer a rating of 4.5 or more with many reviews; weigh rating, number of reviews, distance and how well they fit this job. Skip businesses that look closed.',
+      'Answer with ONLY one JSON object, no other text: {"pros":[{"name":"","rating":number,"reviews":number,"phone":"","address":"","town":"","drive_minutes":number,"why":"one short line on why it was picked"}],"note":"one line, or empty"}. At most 2 pros. Leave a field empty when you do not know it.'];
+    return { contents: [{ role: 'user', parts: [{ text: p.filter(Boolean).join('\n') }] }], tools: [{ google_maps: {} }], generationConfig: { temperature: 0.2 } };
+  }
+  const squash = (s) => String(s || '').toLowerCase().replace(/&/g, ' and ').replace(/[^a-z0-9]/g, '');
+  const words = (s) => String(s || '').toLowerCase().replace(/&/g, ' and ').replace(/'s\b/g, '').split(/[^a-z0-9]+/).filter((w) => w && !['the', 'and', 'of', 'inc', 'llc', 'co'].includes(w));
+  function same(a, b) {
+    const x = squash(a), y = squash(b); if (!x || !y) return false; if (x === y || x.includes(y) || y.includes(x)) return true;
+    const wa = words(a), wb = words(b), short = wa.length <= wb.length ? wa : wb, long = short === wa ? wb : wa;
+    return short.length >= 2 && short.filter((w) => long.includes(w)).length / short.length >= 0.75;
+  }
+  function toPros(text, meta, zip) {
+    const j = loose(text); const list = j && Array.isArray(j.pros) ? j.pros : (Array.isArray(j) ? j : []);
+    const places = ((meta && meta.groundingChunks) || []).map((c) => c && c.maps).filter((m) => m && /^https:\/\//.test(m.uri || ''));
+    const pros = list.map((x) => {
+      const name = str(x && x.name, 80); if (!name) return null;
+      const pl = places.find((m) => same(m.title, name));
+      const r = num(x.rating), dm = Math.round(num(x.drive_minutes));
+      return { name, rating: r > 0 && r <= 5 ? Math.round(r * 10) / 10 : 0, reviews: Math.max(0, Math.round(num(x.reviews))), phone: str(x.phone, 30).replace(/[^0-9+()\-. ]/g, ''), address: str(x.address, 120), town: str(x.town, 40), drive: dm > 0 && dm < 600 ? dm : 0, why: str(x.why, 160),
+        url: pl ? pl.uri : 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(name + ' ' + (str(x.town, 40) || zip || '')), placeId: pl && pl.placeId ? str(pl.placeId, 120) : '' };
+    }).filter((x) => x && !(x.drive > 60)).slice(0, 2);
+    return { pros, note: str(j && j.note, 200), sources: sources(meta).filter((s) => !pros.some((p) => p.url === s.uri)) };
+  }
+  async function callRaw(model, key, payload, fetchFn) {
+    const f = fetchFn || root.fetch.bind(root);
+    const res = await f('https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key }, body: JSON.stringify(payload) });
+    let j = null; try { j = await res.json(); } catch (e) { }
+    if (!res.ok) { const err = new Error((j && j.error && j.error.message) || 'HTTP ' + res.status); err.status = res.status; throw err; }
+    const c = j && j.candidates && j.candidates[0], parts = c && c.content && c.content.parts;
+    const text = parts ? parts.map((p) => p.text || '').join('') : '';
+    if (!text) { const why = j && j.promptFeedback && j.promptFeedback.blockReason; throw new Error(why ? 'Gemini would not answer (' + why + ')' : 'Gemini sent back an empty answer'); }
+    return { text, meta: (c && c.groundingMetadata) || {} };
+  }
+  // Grounded calls: the newest models may not offer Search or Maps on the free tier, so move on to the next model on 400 or 429.
+  async function askGrounded(payload, key, store, fetchFn) {
+    let saved = ''; try { saved = store && store.getItem(GMODEL_KEY) || ''; } catch (e) { }
+    const order = saved ? [saved, ...MODELS.filter((m) => m !== saved)] : MODELS;
+    let last;
+    for (const m of order) {
+      try { const r = await callRaw(m, key, payload, fetchFn); try { store && store.setItem(GMODEL_KEY, m); } catch (e) { } return r; }
+      catch (e) { last = e; const s = e.status; if (s === 401 || s === 403 || (s === 400 && /api key/i.test(e.message)) || !s) break; }
+    }
+    throw friendly(last);
+  }
   const looksLikeKey = (s) => /^AIza[0-9A-Za-z_-]{30,}$/.test(String(s || '').trim());
 
-  const api = { MODELS, labelBody, toLabel, docBody, toDoc, suggestBody, toSuggest, parseJson, shrink, toB64, ask, looksLikeKey };
+  const api = { MODELS, labelBody, toLabel, docBody, toDoc, suggestBody, toSuggest, parseJson, shrink, toB64, ask, looksLikeKey, guideBody, toGuide, prosBody, toPros, askGrounded };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.HCAI = api;
 })(typeof self !== 'undefined' ? self : this);

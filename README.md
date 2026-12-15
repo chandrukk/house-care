@@ -13,6 +13,7 @@ A proactive maintenance plan for your house and cars, on your phone. Describe yo
 | Cars | Gas, hybrid or electric. Tasks go by date or miles, whichever comes first, using your monthly mileage. Electric cars skip oil and get Tesla's own intervals; New Jersey inspection only for gas cars |
 | House | Every system and appliance with brand, model, serial, age and warranty. Snap the label and Gemini fills it in. Shows when an item is near the end of its usual life. "Replaced it" keeps the old one's history |
 | Jump-start | Upload a home inspection report, invoice or receipt (PDF, photo or pasted text). Gemini finds systems, past work with dates and costs, and repairs still to do; you review before saving |
+| Get it done | Tap any task or repair for "How to do it" (what the job involves, ways to get it done, a rough local pro price for your ZIP, and DIY steps with tools and parts on request) or "Find 2 local pros" (top-rated businesses within about 40 minutes, from Google Maps, with Call, Map and Save to Vendors). Only looked up when you tap, then kept on the phone |
 | Log | Work done (with parts, labor, receipt photo), a Fix list for things that broke, and appointments |
 | Voice | Tap the mic and say "pest guy came today, 120 dollars", "the kitchen faucet is leaking", or "plumber coming Friday at 10". The app fills in the form for you to check. Speech is turned into text by Safari and read by simple rules on the phone |
 | Vendors | Contacts by trade with call, text and email, regular visit plans (quarterly pest, weekly lawn), history and total spent |

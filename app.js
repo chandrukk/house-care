@@ -1,5 +1,5 @@
 {
-const APP_VERSION='2026-12-15 (v2)';
+const APP_VERSION='2026-12-15 (v3)';
 const TZ='America/New_York';
 const L=HCLib,V=HCVoice,AI=HCAI,IC=HCIcs;
 const TABS=[['home','Home'],['plan','Plan'],['house','House'],['cars','Cars'],['log','Log'],['vendors','Vendors'],['costs','Costs'],['settings','Settings']];
@@ -157,6 +157,7 @@ function dTask(k){const t=taskBy(k);if(!t)return;const ch=S.tasks[k]||{};
   ${t.how?`<p>${esc(t.how)}</p>`:''}
   <div class="facts"><div><span>How often</span><b>${esc(L.everyTxt(t.every))}${t.mi?' or '+t.mi.toLocaleString()+' miles':''}</b></div><div><span>Last done</span><b>${t.last?fmtD(t.last):'Not logged'}${t.lastMiles?' at '+t.lastMiles.toLocaleString()+' mi':''}</b></div><div><span>Next</span><b class="${t.status==='overdue'?'warnt':''}">${esc(dueTxt(t))}${t.status!=='new'&&t.status!=='off'?' ('+fmtD(t.due)+')':''}</b></div>${t.dueMiles?`<div><span>Or at</span><b>${t.dueMiles.toLocaleString()} mi (${t.milesLeft>0?t.milesLeft.toLocaleString()+' to go':'reached'})</b></div>`:''}</div>
   <div class="row"><button class="btn pri" data-act="done" data-k="${esc(k)}">Mark done</button>${t.status!=='off'?`<button class="btn" data-act="snooze" data-k="${esc(k)}">Snooze</button>`:''}<button class="btn" data-act="ics1" data-k="${esc(k)}">Add to Calendar</button></div>
+  ${t.status!=='off'?helpBox(`data-k="${esc(k)}"`):''}
   <form class="sect" data-form="tset" data-k="${esc(k)}" style="margin-top:16px"><h3>Change it</h3>
   <div class="row"><label style="flex:1">Every<input name="n" type="number" min="1" max="120" value="${t.every[0]}"></label><label style="flex:1">&nbsp;<select name="u">${[['w','weeks'],['mo','months'],['y','years']].map(([v,n])=>`<option value="${v}" ${t.every[1]===v?'selected':''}>${n}</option>`).join('')}</select></label>${t.target==='car'?`<label style="flex:1">or miles<input name="mi" inputmode="numeric" value="${t.mi||''}" placeholder="none"></label>`:''}</div>
   <label>Last done (if not in the log)<input name="last" type="date" value="${esc(ch.lastDone||'')}" max="${todayS()}"></label>
@@ -164,6 +165,62 @@ function dTask(k){const t=taskBy(k);if(!t)return;const ch=S.tasks[k]||{};
   <div class="row"><button class="btn">Save changes</button>${ch.every||ch.mi!=null?`<button class="btn" type="button" data-act="treset" data-k="${esc(k)}">Back to the default</button>`:''}${t.status==='off'?`<button class="btn" type="button" data-act="ton" data-k="${esc(k)}">Turn back on</button>`:`<button class="btn bad" type="button" data-act="toff" data-k="${esc(k)}">Not needed</button>`}${t.custom?`<button class="btn bad" type="button" data-act="tdel" data-k="${esc(k)}">Delete task</button>`:''}</div></form>
   ${hist.length?`<h3>History</h3><div class="list">${hist.map(lRow).join('')}</div>`:''}
   <div class="row end"><button class="btn" data-act="close">Close</button></div>`)}
+
+/* ---------- Get it done: on-demand help for one task or repair ---------- */
+const HELPK='housecare-help',HDAYS={g:180,p:90};let helpNow=null;
+function hcache(){try{return JSON.parse(localStorage.getItem(HELPK)||'{}')||{}}catch(e){return {}}}
+function hget(id){const c=hcache()[id];if(!c||!c.at)return null;return L.days(c.at,todayS())<=HDAYS[id[0]]&&c.zip===(S.profile.zip||'')?c:null}
+function hput(id,data){const c=hcache();c[id]={at:todayS(),zip:S.profile.zip||'',data};const ks=Object.keys(c).sort((a,b)=>c[a].at<c[b].at?1:-1);ks.slice(80).forEach(k=>delete c[k]);try{localStorage.setItem(HELPK,JSON.stringify(c))}catch(e){}}
+// Who and what the job is for, in words Gemini can use.
+function helpCtx(src){const p=S.profile;let thing='',where='',title,note='',kind='task';
+  if(src.fix){const f=src.fix;title=f.title;kind='fix';where=f.location||'';note=f.notes||''}else{const t=src.task;title=t.title;where=t.area||'';note=(S.tasks[t.key]||{}).note||'';if(t.how)note=(note?note+'. ':'')+'Usual way: '+t.how}
+  const tt=src.fix?src.fix.targetType:src.task.target,ti=src.fix?src.fix.targetId:src.task.targetId;
+  if(tt==='item'){const i=item(ti);if(i)thing=[itemName(i),i.brand,i.model,i.size,i.fuel,i.made?'made '+i.made:''].filter(Boolean).join(', ')}
+  if(tt==='car'){const c=car(ti);if(c)thing=['car:',c.year,c.make,c.model,c.fuel==='ev'?'(electric)':''].filter(Boolean).join(' ')}
+  const home=[{single:'single-family house',town:'townhouse',condo:'condo',multi:'multi-family house'}[p.type],p.built?'built '+p.built:'',p.sqft?p.sqft+' sq ft':'',p.floors?p.floors+' floors':''].filter(Boolean).join(', ');
+  return {title,kind,thing,where,home:tt==='car'?'':home,note:note.slice(0,200),zip:p.zip||'',today:todayS()}}
+function helpSrc(b){if(b.dataset.k){const t=taskBy(b.dataset.k);return t&&{task:t,id:'k|'+b.dataset.k}}const f=S.fixes.find(x=>x.id===b.dataset.id);return f&&{fix:f,id:'f|'+f.id}}
+function helpBox(attr){return `<div class="sect help"><h3>Get it done</h3><p class="sub">Tap for steps, a rough local price, or two pros near you.</p><div class="row"><button class="btn" data-act="hguide" ${attr}>How to do it</button><button class="btn" data-act="hpros" ${attr}>Find 2 local pros</button></div><div id="hout" aria-live="polite"></div></div>`}
+const usd=n=>n?money(n):'free';
+function priceTxt(pc){if(!pc||!pc.high)return '';return (pc.low&&pc.low!==pc.high?money(pc.low)+' to '+money(pc.high):money(pc.high))+(pc.unit?' '+pc.unit:'')}
+function srcHtml(list){return list&&list.length?`<p class="sub srcs">Sources: ${list.map(s=>`<a href="${esc(s.uri)}" target="_blank" rel="noopener">${esc(s.title)}</a>`).join(' · ')}</p>`:''}
+function guideHtml(g,at,attr){const d=g.diy,sum=a=>a.reduce((x,y)=>x+y.cost,0),pc=priceTxt(g.proCost);
+  const tl=(n,a)=>a.length?`<h4>${n}</h4><ul class="tl">${a.map(x=>`<li><span>${esc(x.name)}</span><b>${x.cost?'about '+money(x.cost):''}</b></li>`).join('')}</ul>`:'';
+  return `<div class="hres">${g.summary?`<p>${esc(g.summary)}</p>`:''}
+  ${g.options.length?`<h4>Ways to get it done</h4><div class="opts">${g.options.map(o=>`<div class="opt"><div class="spread"><b>${esc(o.way)}</b><span class="price">${esc(o.cost)}</span></div>${o.note?`<span class="sub">${esc(o.note)}</span>`:''}</div>`).join('')}</div>`:''}
+  ${pc?`<div class="hprice"><b>Rough pro price near ${esc(S.profile.zip)}:</b> ${esc(pc)}${g.proCost.notes?`<br><span class="sub">${esc(g.proCost.notes)}</span>`:''}</div>`:''}
+  ${g.proDoes?`<p><b>What a pro does:</b> ${esc(g.proDoes)}</p>`:''}
+  ${d.ok&&d.steps.length?`<details class="diy"><summary>Do it myself: steps${d.tools.length||d.parts.length?', tools and parts':''}</summary>
+    <p class="sub">${[d.difficulty,d.time].filter(Boolean).map(esc).join(' · ')}</p><ol>${d.steps.map(s=>`<li>${esc(s)}</li>`).join('')}</ol>
+    ${tl('Tools',d.tools)}${tl('Parts and supplies',d.parts)}${sum(d.parts)+sum(d.tools)?`<p class="sub">If you buy everything: about ${money(sum(d.parts)+sum(d.tools))}${sum(d.tools)?' ('+money(sum(d.parts))+' without tools)':''}</p>`:''}
+    ${d.safety?`<p class="warnt">${esc(d.safety)}</p>`:''}</details>`:(!d.ok?'<p class="sub">Best left to a pro.</p>':'')}
+  ${g.callPro?`<p><b>Call a pro if:</b> ${esc(g.callPro)}</p>`:''}
+  ${srcHtml(g.sources)}${g.suggest?`<iframe class="gsugg" sandbox="allow-popups allow-popups-to-escape-sandbox" title="Google search suggestions" srcdoc="${esc('<base target="_blank">'+g.suggest)}"></iframe>`:''}
+  <p class="sub">Estimates from a web search on ${fmtD(at)}. Prices vary; get a quote. <button class="linkbtn" data-act="hguide" data-fresh="1" ${attr}>Refresh</button></p></div>`}
+function prosHtml(r,at,attr){if(!r.pros.length)return `<div class="hres"><p>Could not find a good match close enough.</p>${r.note?`<p class="sub">${esc(r.note)}</p>`:''}<p class="sub"><button class="linkbtn" data-act="hpros" data-fresh="1" ${attr}>Try again</button></p></div>`;
+  return `<div class="hres"><div class="list">${r.pros.map((p,i)=>`<div class="card pro"><div class="spread"><b><a href="${esc(p.url)}" target="_blank" rel="noopener">${esc(p.name)}</a></b>${p.rating?`<span class="price">★ ${p.rating}${p.reviews?` <span class="sub">(${p.reviews.toLocaleString()})</span>`:''}</span>`:''}</div>
+    <p class="sub">${[p.town||p.address,p.drive?'about '+p.drive+' min away':''].filter(Boolean).map(esc).join(' · ')}</p>${p.why?`<p class="sub">${esc(p.why)}</p>`:''}
+    <div class="row">${p.phone?`<a class="btn sm" href="tel:${esc(p.phone.replace(/[^\d+]/g,''))}">Call</a>`:''}<a class="btn sm" href="${esc(p.url)}" target="_blank" rel="noopener">Map</a><button class="btn sm" data-act="hsave" data-i="${i}">Save to Vendors</button></div></div>`).join('')}</div>
+  ${r.note?`<p class="sub">${esc(r.note)}</p>`:''}<p class="sub">Source: <span translate="no">Google Maps</span>. Ratings and hours change; check before you book. Picked on ${fmtD(at)}. <button class="linkbtn" data-act="hpros" data-fresh="1" ${attr}>Refresh</button></p>${srcHtml(r.sources)}</div>`}
+function tradeOf(s){s=String(s||'').toLowerCase();const m=[[/plumb|drain|sewer|water heater|faucet|toilet/,'plumber'],[/hvac|furnace|boiler|duct|air condition|\bac\b|heat pump|heating/,'hvac'],[/pest|termite|exterminat|rodent/,'pest'],[/lawn|garden|landscap|sprinkler|irrigation|mow/,'lawn'],[/electric|wiring|outlet|panel|generator/,'electrician'],[/roof/,'roofer'],[/gutter/,'gutters'],[/tree|arborist/,'tree'],[/chimney|fireplace/,'chimney'],[/clean|maid|window wash|power wash|pressure wash/,'cleaner'],[/mov(er|ing)/,'movers'],[/appliance|washer|dryer|fridge|refrigerator|dishwasher|oven|range/,'appliance'],[/car|auto|tire|oil change|brake|mechanic|tesla|honda|dealer/,'car'],[/handyman/,'handyman']];for(const [r,t] of m)if(r.test(s))return t;return 'handyman'}
+async function helpRun(b,which){const src=helpSrc(b),out=$('hout');if(!src||!out)return;
+  const attr=src.task?`data-k="${esc(src.task.key)}"`:`data-id="${esc(src.fix.id)}"`,cid=which+'|'+src.id,ctx=helpCtx(src),fresh=!!b.dataset.fresh;
+  const hit=!fresh&&hget(cid);
+  if(which==='g'&&hit){out.innerHTML=guideHtml(hit.data,hit.at,attr);return out.scrollIntoView({block:'start',behavior:'smooth'})}
+  if(which==='p'&&hit){helpNow={r:hit.data,src};out.innerHTML=prosHtml(hit.data,hit.at,attr);return out.scrollIntoView({block:'start',behavior:'smooth'})}
+  if(!gKey()){const q=encodeURIComponent(((hget('g|'+src.id)||{}).data||{}).business||ctx.title)+'+near+'+encodeURIComponent(ctx.zip);
+    out.innerHTML=`<div class="hres"><p>${which==='g'?'Step-by-step help and local prices need your free Gemini key.':'Picking the top 2 pros needs your free Gemini key.'} Add it in Settings, under Gemini.</p>${which==='p'?`<p><a class="btn sm" href="https://www.google.com/maps/search/${q}" target="_blank" rel="noopener">Search Google Maps instead</a></p>`:''}<p><button class="btn sm" data-tab="settings">Open Settings</button></p></div>`;return}
+  document.querySelectorAll('[data-act=hguide],[data-act=hpros]').forEach(x=>x.disabled=true);
+  out.innerHTML=`<p class="sub busy">${which==='g'?'Looking up how it is done and local prices...':'Finding pros who serve '+esc(ctx.zip)+'...'}</p>`;
+  try{if(which==='g'){const r=await AI.askGrounded(AI.guideBody(ctx),gKey(),localStorage);const g=AI.toGuide(r.text,r.meta);if(!g)throw new Error('Gemini did not send a usable answer. Try again.');hput(cid,g);if($('hout'))$('hout').innerHTML=guideHtml(g,todayS(),attr)}
+    else{const g=(hget('g|'+src.id)||{}).data;ctx.business=g&&g.business||'';const r=await AI.askGrounded(AI.prosBody(ctx),gKey(),localStorage);const p=AI.toPros(r.text,r.meta,ctx.zip);hput(cid,p);helpNow={r:p,src};if($('hout'))$('hout').innerHTML=prosHtml(p,todayS(),attr)}}
+  catch(e){if($('hout'))$('hout').innerHTML=`<p class="warnt">${esc(e.message)}</p>`}
+  document.querySelectorAll('[data-act=hguide],[data-act=hpros]').forEach(x=>x.disabled=false)}
+function helpSave(i){const h=helpNow;if(!h)return;const p=h.r.pros[+i];if(!p)return;
+  if(S.vendors.some(v=>v.name.toLowerCase()===p.name.toLowerCase()))return toast(p.name+' is already in Vendors');
+  const g=(hget('g|'+h.src.id)||{}).data,what=h.src.task?h.src.task.title:h.src.fix.title;
+  S.vendors.push({id:uid(),name:p.name.slice(0,60),trade:tradeOf((g&&g.business||'')+' '+what),phone:p.phone,email:'',notes:[p.address,p.rating?'Rated '+p.rating+(p.reviews?' ('+p.reviews+' reviews)':''):'','Found for "'+what+'" on '+fmtD(todayS())].filter(Boolean).join('. ').slice(0,500)});
+  save();toast('Saved '+p.name+' to Vendors')}
 
 /* ---------- log entries ---------- */
 function lRow(l){return `<button class="item" data-act="entry" data-id="${esc(l.id)}"><span class="bar"></span><span><span class="ti">${esc(l.title||'Work done')}</span><span class="me"><span>${fmtD(l.date)}</span>${l.targetType!=='house'?`<span class="tag">${esc(targetName(l.targetType,l.targetId))}</span>`:''}${l.vendorId?`<span>${esc(vendorName(l.vendorId))}</span>`:''}${costOf(l)?`<span><b>${money(costOf(l))}</b></span>`:''}</span></span></button>`}
@@ -205,7 +262,8 @@ function dFix(f,isNew){openDlg(`<h2>${isNew?'Something to fix':'Repair'}</h2><fo
   <div class="row"><label style="flex:1">For<select name="target">${targetOpts((f.targetType||'house')+':'+(f.targetId||''))}</select></label><label style="flex:1">Where<input name="location" value="${esc(f.location||'')}" placeholder="Kitchen"></label></div>
   <label>Who's handling it<select name="vendor">${vendorOpts(f.vendorId||'')}</select></label>
   <label>Notes<textarea name="notes" rows="2">${esc(f.notes||'')}</textarea></label>
-  <div class="row"><button class="btn pri">Save</button>${!isNew&&f.status!=='done'?`<button class="btn" type="button" data-act="fixdone" data-id="${esc(f.id)}">Fixed: log it</button>`:''}${!isNew?`<button class="btn bad" type="button" data-act="fixdel" data-id="${esc(f.id)}">Delete</button>`:''}<button class="btn" type="button" data-act="close">Cancel</button></div></form>`)}
+  <div class="row"><button class="btn pri">Save</button>${!isNew&&f.status!=='done'?`<button class="btn" type="button" data-act="fixdone" data-id="${esc(f.id)}">Fixed: log it</button>`:''}${!isNew?`<button class="btn bad" type="button" data-act="fixdel" data-id="${esc(f.id)}">Delete</button>`:''}<button class="btn" type="button" data-act="close">Cancel</button></div></form>
+  ${!isNew&&f.status!=='done'?helpBox(`data-id="${esc(f.id)}"`):''}`)}
 function dAppt(a,isNew){openDlg(`<h2>${isNew?'New appointment':'Appointment'}</h2><form data-form="appt" data-id="${esc(a.id||'')}" class="sect">
   <label>What<input name="title" required value="${esc(a.title||'')}" placeholder="Pest control visit"></label>
   <div class="row"><label style="flex:1">Date<input name="date" type="date" required value="${esc(a.date||'')}"></label><label style="flex:1">Time<input name="time" type="time" value="${esc(a.time||'')}"></label></div>
@@ -532,6 +590,9 @@ document.addEventListener('click',async ev=>{const b=ev.target.closest('[data-ta
   switch(a){
   case 'close':return closeDlg();
   case 'task':return dTask(k);
+  case 'hguide':return helpRun(b,'g');
+  case 'hpros':return helpRun(b,'p');
+  case 'hsave':return helpSave(b.dataset.i);
   case 'pf':planFilter=k;return render();
   case 'cy':costYear=b.dataset.y;return render();
   case 'csv':return csv();
