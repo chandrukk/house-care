@@ -134,3 +134,12 @@ nav .in{mask-image:linear-gradient(90deg,#000 calc(100% - 28px),transparent);-we
 .gsugg{width:100%;height:64px;border:0;border-radius:8px;background:#fff}
 .pro .row{gap:6px}
 .busy{animation:pulse 1.2s ease-in-out infinite}@keyframes pulse{50%{opacity:.45}}
+/* v4: scanned pages */
+.pages{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
+.pages .pg{position:relative;width:84px;height:108px;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--soft);display:flex;align-items:center;justify-content:center}
+.pages .pg img{width:100%;height:100%;object-fit:cover}
+.pages .pdf{font-weight:600;text-align:center;font-size:14px;line-height:1.2;padding:4px;word-break:break-all}
+.pages .pdf small{font-weight:400;font-size:10px;color:var(--mute)}
+.pages .x{position:absolute;top:2px;right:2px;width:28px;height:28px;border-radius:14px;border:0;background:rgba(0,0,0,.6);color:#fff;font-size:18px;line-height:28px;padding:0;cursor:pointer}
+.pages.big{flex-direction:column}
+.pages.big img{max-width:100%;border:1px solid var(--line);border-radius:10px}
