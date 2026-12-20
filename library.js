@@ -211,7 +211,7 @@
       const t = {
         key, tpl: tpl.k, title: ch.title || tpl.t, area: tpl.area, target: target.type, targetId: target.id || '', targetName: target.name || 'House',
         every, on: ch.every ? null : tpl.on || null, mi: ch.mi != null ? +ch.mi || 0 : tpl.mi || 0, who: tpl.who, min: tpl.min, cost: tpl.cost, how: tpl.how || '',
-        off: !!ch.off, custom: !!tpl.custom, note: ch.note || '',
+        off: !!ch.off, custom: !!tpl.custom, once: !!tpl.once, note: ch.note || '',
       };
       const last = lastLog(S, key);
       const lastDone = [last && last.date, isDate(ch.lastDone) ? ch.lastDone : ''].filter(Boolean).sort().pop() || '';
@@ -234,6 +234,14 @@
           if (per > 0) { const mDue = addD(today, Math.round(t.milesLeft / per * 30.44)); if (mDue < due) { due = mDue; why = why === 'new' ? 'miles' : why + '+miles'; } }
         }
       }
+      // A date or odometer reading set from a document (technician's advice), until the task is next done after it was set.
+      if (isDate(ch.dueBy) && (!lastDone || !isDate(ch.dueFrom) || lastDone <= ch.dueFrom)) { due = ch.dueBy; why = 'advice'; }
+      if (extra && extra.type === 'car' && (+ch.dueMiles > 0 || +tpl.atMiles > 0) && (!lastDone || !isDate(ch.dueFrom) || lastDone <= ch.dueFrom || +tpl.atMiles > 0)) {
+        const car = extra.car, now = estMiles(car, today), per = +car.perMonth || 1000;
+        t.dueMiles = +ch.dueMiles || +tpl.atMiles; t.milesLeft = t.dueMiles - now;
+        const mDue = addD(today, Math.max(0, Math.round(t.milesLeft / per * 30.44)));
+        if (why === 'new' || mDue < due) { due = mDue; why = why === 'new' ? 'miles' : why + '+miles'; }
+      }
       if (isDate(ch.snooze) && ch.snooze > due) { due = ch.snooze; t.snoozed = true; }
       t.due = due; t.why = why; t.isNew = why === 'new';
       const dd = days(today, due);
@@ -252,8 +260,10 @@
     (S.custom || []).forEach((cu) => {
       const tg = cu.target && cu.target !== 'house' ? (items.find((i) => i.id === cu.target) ? { type: 'item', id: cu.target, name: items.find((i) => i.id === cu.target).name } : (S.cars || []).find((c) => c.id === cu.target) ? { type: 'car', id: cu.target, name: (S.cars.find((c) => c.id === cu.target).name) } : null) : { type: 'house', name: 'House' };
       if (!tg) return;
+      // A one-off task (from a document) leaves the plan once it is logged done.
+      if (cu.once && lastLog(S, 'c:' + cu.id)) return;
       const car = tg.type === 'car' ? S.cars.find((c) => c.id === cu.target) : null;
-      add({ k: cu.id, t: cu.title, area: cu.area || 'Custom', every: Array.isArray(cu.every) ? cu.every : [1, 'y'], on: Array.isArray(cu.on) && cu.on.length ? cu.on : null, mi: +cu.mi || 0, who: cu.who || 'DIY', min: 0, cost: [0, 0], how: cu.how || '', custom: true }, 'c:' + cu.id, tg, car ? { type: 'car', car } : null);
+      add({ k: cu.id, t: cu.title, area: cu.area || 'Custom', every: Array.isArray(cu.every) ? cu.every : [1, 'y'], on: Array.isArray(cu.on) && cu.on.length ? cu.on : null, mi: +cu.mi || 0, who: cu.who || 'DIY', min: 0, cost: [0, 0], how: cu.how || '', custom: true, once: !!cu.once, atMiles: +cu.atMiles || 0 }, 'c:' + cu.id, tg, car ? { type: 'car', car } : null);
     });
     const rank = { overdue: 0, soon: 1, new: 2, later: 3, off: 4 };
     out.sort((a, b) => rank[a.status] - rank[b.status] || (a.due < b.due ? -1 : a.due > b.due ? 1 : a.title < b.title ? -1 : 1));

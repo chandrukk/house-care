@@ -1,7 +1,7 @@
 {
-const APP_VERSION='2026-12-15 (v3)';
+const APP_VERSION='2026-12-20 (v4)';
 const TZ='America/New_York';
-const L=HCLib,V=HCVoice,AI=HCAI,IC=HCIcs;
+const L=HCLib,V=HCVoice,AI=HCAI,IC=HCIcs,SC=HCScan;
 const TABS=[['home','Home'],['plan','Plan'],['house','House'],['cars','Cars'],['log','Log'],['vendors','Vendors'],['costs','Costs'],['settings','Settings']];
 const TRADES={plumber:'Plumber',hvac:'Heating and AC',pest:'Pest control',lawn:'Lawn and garden',electrician:'Electrician',roofer:'Roofer',gutters:'Gutters',tree:'Tree service',chimney:'Chimney',cleaner:'Cleaning',movers:'Movers',appliance:'Appliance repair',handyman:'Handyman',car:'Car service',other:'Other'};
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -19,7 +19,7 @@ const $=id=>document.getElementById(id);
 const main=$('main'),dlg=$('dlg'),dlgb=$('dlgbody');
 
 /* ---------- state ---------- */
-const BLANK=()=>({v:1,profile:{setup:false},items:[],cars:[],log:[],vendors:[],appts:[],fixes:[],tasks:{},custom:[],settings:{remindAt:'08:00',digestDay:0,digestAt:'18:00'},rev:0});
+const BLANK=()=>({v:1,profile:{setup:false},items:[],cars:[],log:[],vendors:[],appts:[],fixes:[],docs:[],tasks:{},custom:[],settings:{remindAt:'08:00',digestDay:0,digestAt:'18:00'},rev:0});
 let editing=false,S=BLANK(),loadErr='',tab='home',planFilter='all',costYear=todayS().slice(0,4),setupStep=0,setupDraft=null,docReview=null,busy='';
 try{const h=location.hash.slice(1);if(TABS.some(t=>t[0]===h))tab=h}catch(e){}
 const KEY='housecare',KEYK='housecare-gemini-key',TOKK='housecare-gh-token',FEEDK='housecare-feed';
@@ -36,8 +36,9 @@ function norm(x){
   o.vendors=arr(o.vendors).map(v=>({id:id_(v.id)||uid(),name:s_(v.name,60),trade:own(TRADES,v.trade)?v.trade:'other',phone:s_(v.phone,30),email:s_(v.email,80),notes:s_(v.notes,500)}));
   o.appts=arr(o.appts).filter(a=>D.test(a.date||'')).map(a=>({id:id_(a.id)||uid(),date:a.date,time:T.test(a.time||'')?a.time:'',title:s_(a.title,100),vendorId:id_(a.vendorId),notes:s_(a.notes,500),done:!!a.done}));
   o.fixes=arr(o.fixes).map(f=>({id:id_(f.id)||uid(),title:s_(f.title,120),priority:['urgent','soon','later','normal'].includes(f.priority)?f.priority:'soon',status:['open','scheduled','done'].includes(f.status)?f.status:'open',targetType:['house','item','car'].includes(f.targetType)?f.targetType:'house',targetId:id_(f.targetId),vendorId:id_(f.vendorId),location:s_(f.location,60),notes:s_(f.notes,1000),created:D.test(f.created||'')?f.created:todayS(),done:D.test(f.done||'')?f.done:''}));
-  const tk={};if(o.tasks&&typeof o.tasks==='object')Object.entries(o.tasks).forEach(([k,v])=>{k=String(k).replace(/[^A-Za-z0-9_:-]/g,'');if(k&&v&&typeof v==='object'){const c={};if(v.off)c.off=true;if(Array.isArray(v.every)&&+v.every[0]>0&&['mo','y','w'].includes(v.every[1]))c.every=[+v.every[0],v.every[1]];['lastDone','snooze','firstDue'].forEach(f=>{if(D.test(v[f]||''))c[f]=v[f]});if(v.mi!=null&&num(v.mi)>=0)c.mi=num(v.mi);if(v.note)c.note=s_(v.note,300);tk[k.slice(0,60)]=c}});o.tasks=tk;
-  o.custom=arr(o.custom).map(c=>({id:id_(c.id)||uid(),title:s_(c.title||'Task',100),area:s_(c.area||'Custom',30),target:id_(c.target||'house'),every:Array.isArray(c.every)&&+c.every[0]>0&&['mo','y','w'].includes(c.every[1])?[+c.every[0],c.every[1]]:[1,'y'],on:Array.isArray(c.on)?c.on.filter(x=>Array.isArray(x)&&x[0]>=1&&x[0]<=12).map(x=>[+x[0],+x[1]||1]).slice(0,4):null,mi:Math.max(0,num(c.mi)),who:s_(c.who||'DIY',20),how:s_(c.how,200),vendorId:id_(c.vendorId)}));
+  const tk={};if(o.tasks&&typeof o.tasks==='object')Object.entries(o.tasks).forEach(([k,v])=>{k=String(k).replace(/[^A-Za-z0-9_:-]/g,'');if(k&&v&&typeof v==='object'){const c={};if(v.off)c.off=true;if(Array.isArray(v.every)&&+v.every[0]>0&&['mo','y','w'].includes(v.every[1]))c.every=[+v.every[0],v.every[1]];['lastDone','snooze','firstDue','dueBy','dueFrom'].forEach(f=>{if(D.test(v[f]||''))c[f]=v[f]});if(v.mi!=null&&num(v.mi)>=0)c.mi=num(v.mi);if(num(v.dueMiles)>0)c.dueMiles=Math.round(num(v.dueMiles));if(v.note)c.note=s_(v.note,300);tk[k.slice(0,60)]=c}});o.tasks=tk;
+  o.custom=arr(o.custom).map(c=>({id:id_(c.id)||uid(),title:s_(c.title||'Task',100),area:s_(c.area||'Custom',30),target:id_(c.target||'house'),every:Array.isArray(c.every)&&+c.every[0]>0&&['mo','y','w'].includes(c.every[1])?[+c.every[0],c.every[1]]:[1,'y'],on:Array.isArray(c.on)?c.on.filter(x=>Array.isArray(x)&&x[0]>=1&&x[0]<=12).map(x=>[+x[0],+x[1]||1]).slice(0,4):null,mi:Math.max(0,num(c.mi)),who:s_(c.who||'DIY',40),how:s_(c.how,200),vendorId:id_(c.vendorId),once:!!c.once,atMiles:Math.max(0,Math.round(num(c.atMiles)))}));
+  o.docs=arr(o.docs).map(d=>({id:id_(d.id)||uid(),title:s_(d.title||'Document',80),kind:own(SC.KINDS,d.kind)?d.kind:'other',date:D.test(d.date||'')?d.date:'',added:D.test(d.added||'')?d.added:todayS(),targetType:['house','item','car'].includes(d.targetType)?d.targetType:'house',targetId:id_(d.targetId),logId:id_(d.logId),files:Array.isArray(d.files)?d.files.map(id_).filter(Boolean).slice(0,30):[],notes:s_(d.notes,500)}));
   const st=o.settings&&typeof o.settings==='object'?o.settings:{};o.settings={remindAt:T.test(st.remindAt||'')?st.remindAt:'08:00',digestDay:[-1,0,1,2,3,4,5,6].includes(+st.digestDay)?+st.digestDay:0,digestAt:T.test(st.digestAt||'')?st.digestAt:'18:00'};
   o.rev=Math.max(0,parseInt(o.rev,10)||0);
   return o;
@@ -53,10 +54,12 @@ function loadLocal(){let r=null;try{r=localStorage.getItem(KEY)}catch(e){}
 let idb=null;
 function pdb(){if(idb)return idb;idb=new Promise((ok,no)=>{try{const r=indexedDB.open('housecare',1);r.onupgradeneeded=()=>r.result.createObjectStore('photos');r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)}catch(e){no(e)}});return idb}
 async function putPhoto(blob){const id='p'+uid();const db=await pdb();await new Promise((ok,no)=>{const tx=db.transaction('photos','readwrite');tx.objectStore('photos').put(blob,id);tx.oncomplete=ok;tx.onerror=()=>no(tx.error)});return id}
+async function putPhotoAs(id,blob){const db=await pdb();await new Promise((ok,no)=>{const tx=db.transaction('photos','readwrite');tx.objectStore('photos').put(blob,id);tx.oncomplete=ok;tx.onerror=()=>no(tx.error)})}
 async function getPhoto(id){if(!id)return null;try{const db=await pdb();return await new Promise(ok=>{const r=db.transaction('photos').objectStore('photos').get(id);r.onsuccess=()=>ok(r.result||null);r.onerror=()=>ok(null)})}catch(e){return null}}
 async function delPhoto(id){if(!id)return;try{const db=await pdb();db.transaction('photos','readwrite').objectStore('photos').delete(id)}catch(e){}}
 const urls={};
-async function showPhotos(){document.querySelectorAll('img[data-photo]').forEach(async im=>{const id=im.dataset.photo;if(!urls[id]){const b=await getPhoto(id);if(!b)return;urls[id]=URL.createObjectURL(b)}im.src=urls[id];im.hidden=false})}
+async function showPhotos(){document.querySelectorAll('img[data-photo]').forEach(async im=>{const id=im.dataset.photo;if(!urls[id]){const b=await getPhoto(id);if(!b)return;urls[id]=URL.createObjectURL(b)}im.src=urls[id];im.hidden=false});
+  document.querySelectorAll('a[data-file]').forEach(async a=>{const id=a.dataset.file;if(!urls[id]){const b=await getPhoto(id);if(!b){a.replaceWith(Object.assign(document.createElement('span'),{className:'sub',textContent:'This file is not on this phone.'}));return}urls[id]=URL.createObjectURL(b)}a.href=urls[id];a.hidden=false})}
 
 /* ---------- model helpers ---------- */
 const item=id=>S.items.find(i=>i.id===id);
@@ -115,6 +118,7 @@ function vHome(){
   const fx=S.fixes.filter(f=>f.status!=='done');
   const miles=S.cars.filter(c=>!c.milesAt||L.days(c.milesAt,t)>30);
   let h=`<div class="kpis"><div><b class="${over.length?'warnt':''}">${over.length}</b><span>Overdue</span></div><div><b>${soon.length}</b><span>Due in 30 days</span></div><div><b>${fx.length}</b><span>To fix</span></div><div><b>${money(yearCost(t.slice(0,4)))}</b><span>Spent in ${t.slice(0,4)}</span></div></div>`;
+  h+=`<div class="row sect"><button class="btn pri" data-act="scan">Scan a document</button><span class="sub">Receipt, invoice, warranty, manual or service paper</span></div>`;
   h+=`<div class="cols"><div>`;
   if(nw.length)h+=`<div class="sect"><div class="note act"><b>${nw.length} tasks have no history yet.</b> Tell the app roughly when each was last done, so it can work out what's really due. <button class="btn sm pri" data-act="history">Fill in history</button></div></div>`;
   h+=`<div class="sect"><h2>Overdue</h2>${list(over,'Nothing overdue.')}</div>`;
@@ -155,7 +159,7 @@ function dTask(k){const t=taskBy(k);if(!t)return;const ch=S.tasks[k]||{};
   const lo=t.cost&&(t.cost[0]||t.cost[1])?(t.cost[0]===t.cost[1]?money(t.cost[0]):money(t.cost[0])+' to '+money(t.cost[1])):'';
   openDlg(`<h2>${esc(t.title)}</h2><p class="sub">${esc(t.targetName)} · ${esc(t.area)} · ${esc(t.who)}${t.min?' · about '+(t.min>=60?Math.round(t.min/6)/10+' hr':t.min+' min'):''}${lo?' · '+lo:''}</p>
   ${t.how?`<p>${esc(t.how)}</p>`:''}
-  <div class="facts"><div><span>How often</span><b>${esc(L.everyTxt(t.every))}${t.mi?' or '+t.mi.toLocaleString()+' miles':''}</b></div><div><span>Last done</span><b>${t.last?fmtD(t.last):'Not logged'}${t.lastMiles?' at '+t.lastMiles.toLocaleString()+' mi':''}</b></div><div><span>Next</span><b class="${t.status==='overdue'?'warnt':''}">${esc(dueTxt(t))}${t.status!=='new'&&t.status!=='off'?' ('+fmtD(t.due)+')':''}</b></div>${t.dueMiles?`<div><span>Or at</span><b>${t.dueMiles.toLocaleString()} mi (${t.milesLeft>0?t.milesLeft.toLocaleString()+' to go':'reached'})</b></div>`:''}</div>
+  <div class="facts"><div><span>How often</span><b>${t.once?'Once':esc(L.everyTxt(t.every))}${t.mi?' or '+t.mi.toLocaleString()+' miles':''}</b></div><div><span>Last done</span><b>${t.last?fmtD(t.last):'Not logged'}${t.lastMiles?' at '+t.lastMiles.toLocaleString()+' mi':''}</b></div><div><span>Next</span><b class="${t.status==='overdue'?'warnt':''}">${esc(dueTxt(t))}${t.status!=='new'&&t.status!=='off'?' ('+fmtD(t.due)+')':''}</b></div>${t.dueMiles?`<div><span>Or at</span><b>${t.dueMiles.toLocaleString()} mi (${t.milesLeft>0?t.milesLeft.toLocaleString()+' to go':'reached'})</b></div>`:''}</div>
   <div class="row"><button class="btn pri" data-act="done" data-k="${esc(k)}">Mark done</button>${t.status!=='off'?`<button class="btn" data-act="snooze" data-k="${esc(k)}">Snooze</button>`:''}<button class="btn" data-act="ics1" data-k="${esc(k)}">Add to Calendar</button></div>
   ${t.status!=='off'?helpBox(`data-k="${esc(k)}"`):''}
   <form class="sect" data-form="tset" data-k="${esc(k)}" style="margin-top:16px"><h3>Change it</h3>
@@ -241,6 +245,7 @@ function dEntry(e,isNew){draftPhoto=null;
   <label>Notes<textarea name="notes" rows="2">${esc(e.notes||'')}</textarea></label>
   <div class="row"><label class="btn sm" style="flex-direction:row">${e.photo?'Replace receipt photo':'Add receipt photo'}<input type="file" accept="image/*" id="rcpt" hidden></label><span class="sub" id="rcptst">${e.photo?'Receipt saved':''}</span></div>
   ${e.photo?`<img data-photo="${esc(e.photo)}" class="thumb" alt="Receipt" hidden>`:''}
+  ${e.id?S.docs.filter(d=>d.logId===e.id).map(d=>`<p><button class="linkbtn" type="button" data-act="doc" data-id="${esc(d.id)}">Document: ${esc(d.title)}</button></p>`).join(''):''}
   <input type="hidden" name="fixId" value="${esc(e.fixId||'')}"><input type="hidden" name="apptId" value="${esc(e.apptId||'')}">
   <div class="row"><button class="btn pri">Save</button>${!isNew?`<button class="btn bad" type="button" data-act="edel" data-id="${esc(e.id)}">Delete</button>`:''}<button class="btn" type="button" data-act="close">Cancel</button></div></form>`)}
 function readEntry(f){const fd=new FormData(f);const [tt,ti]=String(fd.get('target')||'house:').split(':');
@@ -353,12 +358,12 @@ function vHouse(){const p=S.profile,its=S.items.filter(i=>!i.retired),old=S.item
   if(old.length)h+=`<details><summary>Replaced or removed (${old.length})</summary><div class="list">${old.map(iRow).join('')}</div></details>`;
   h+=`</div></div><div><div class="sect"><div class="spread"><h2>Your home</h2><button class="btn sm" data-act="editprofile">Edit</button></div><div class="facts">${facts.map(([a,b])=>`<div><span>${esc(a)}</span><b>${esc(b)}</b></div>`).join('')}</div>
   <div class="row">${p.photo?`<img data-photo="${esc(p.photo)}" class="hphoto" alt="Your home" hidden>`:''}<label class="btn sm" style="flex-direction:row">${p.photo?'Change photo':'Add a photo of the house'}<input type="file" accept="image/*" id="hphoto" hidden></label></div></div>
-  <div class="sect"><h2>Jump-start from a document</h2><p class="sub">A home inspection report, an invoice or a receipt. Gemini finds the systems and appliances, work already done with dates and costs, and anything that still needs fixing. You check it all before it's saved.</p>${docBox()}</div></div></div>`;
+  <div class="sect"><div class="spread"><h2>Documents</h2><button class="btn sm pri" data-act="scan">Scan a document</button></div><p class="sub">Receipts, invoices, service reports, warranties, manuals and your home inspection report. Gemini reads each one, files it with the right appliance or car, logs the work and sets the next steps. You check it all before it's saved.</p>${docBox()}</div></div></div>`;
   return h}
 function docBox(){if(busy)return `<div class="vstat" role="status">${esc(busy)}</div>`;
   if(docReview)return vDocReview();
-  if(!gKey())return `<div class="note warn">Reading documents needs your Gemini key. <button class="btn sm" data-tab="settings">Add it in Settings</button></div>`;
-  return `<div class="row"><label class="btn pri" style="flex-direction:row">Choose a PDF or photo<input type="file" id="docfile" accept="application/pdf,.pdf,image/*" hidden></label><button class="btn" data-act="docpaste">Paste text</button></div>`}
+  const ds=S.docs.slice().sort((a,b)=>(b.date||b.added)<(a.date||a.added)?-1:1);
+  return (gKey()?'':`<div class="note warn">Reading documents needs your Gemini key. <button class="btn sm" data-tab="settings">Add it in Settings</button></div>`)+(ds.length?`<div class="list">${ds.slice(0,12).map(d=>docRow(d,true)).join('')}</div>${ds.length>12?`<details><summary>All ${ds.length} documents</summary><div class="list">${ds.slice(12).map(d=>docRow(d,true)).join('')}</div></details>`:''}`:'<div class="empty">No documents yet.</div>')}
 function iRow(i){const n=P().filter(t=>t.targetId===i.id&&t.status!=='off');const nx=n.filter(t=>t.status!=='new').sort((a,b)=>a.due<b.due?-1:1)[0];
   return `<button class="item" data-act="item" data-id="${esc(i.id)}"><span class="bar ${i.retired?'off':''}"></span><span><span class="ti">${esc(itemName(i))}</span><span class="me">${i.brand||i.model?`<span>${esc([i.brand,i.model].filter(Boolean).join(' '))}</span>`:'<span class="sub">No details yet</span>'}${L.asDate(i.installed)?`<span>${esc(L.ageNote(i,todayS()).split('.')[0])}</span>`:''}${i.retired?'<span>Replaced '+fmtD(i.retired)+'</span>':nx?`<span>Next: ${esc(dueTxt(nx).replace(/^Due /,''))}</span>`:''}</span></span></button>`}
 function dItem(i,isNew){
@@ -378,7 +383,7 @@ function dItem(i,isNew){
   <input type="hidden" name="photo" value="${esc(i.photo||'')}">
   <div class="row"><button class="btn pri">Save</button>${!isNew&&!i.retired?`<button class="btn" type="button" data-act="replace" data-id="${esc(i.id)}">Replaced it</button>`:''}${!isNew?`<button class="btn bad" type="button" data-act="idel" data-id="${esc(i.id)}">Delete</button>`:''}<button class="btn" type="button" data-act="close">Cancel</button></div></form>
   ${!isNew?`<h3>Tasks</h3>${ts.length?list(ts,''):'<div class="empty">No standard tasks for this kind.</div>'}<div class="row"><button class="btn sm" data-act="newtask" data-target="${esc(i.id)}">Add a task</button>${gKey()?`<button class="btn sm" data-act="suggest" data-id="${esc(i.id)}">Suggest tasks with Gemini</button>`:''}</div>
-  ${i.manual?`<p><a href="${esc(i.manual)}" target="_blank" rel="noopener">Open the manual</a></p>`:''}`:''}`)}
+  ${i.manual?`<p><a href="${esc(i.manual)}" target="_blank" rel="noopener">Open the manual</a></p>`:''}<div class="sect">${docsSect('item',i.id)}</div>`:''}`)}
 function readItem(f){const fd=new FormData(f);const o={};['cat','name','brand','model','serial','installed','warranty','location','size','manual','notes','photo'].forEach(k=>o[k]=String(fd.get(k)||'').trim());return o}
 
 /* document review */
@@ -401,12 +406,142 @@ function saveDoc(){const r=docReview;const on=(s,i)=>{const el=document.querySel
 
 // Tasks a free-text log title probably covers: same target and a shared word like "filter" or "tune".
 const STOP=new Set(['the','and','check','clean','change','replace','with','from','test','service','your','for','house','outside']);
-const stem=x=>x.replace(/(ing|ed|es|s)$/,'');
+const stem=x=>x.replace(/(ation|ating|ated|ate)$/,'at').replace(/(ing|ed)$/,'').replace(/([sxz]|[cs]h)es$/,'$1').replace(/([^s])s$/,'$1');
 const wordsOf=t=>String(t).toLowerCase().split(/[^a-z]+/).filter(x=>x.length>2&&!STOP.has(x)&&!['guy','came','did','done','was','got','had','paid'].includes(x)).map(stem);
 function guessTasks(title,type,id){const w=wordsOf(title);if(!w.length)return [];
   const c=P().filter(t=>t.target===type&&(t.targetId||'')===(id||'')&&t.status!=='off');const n={};c.forEach(t=>new Set(wordsOf(t.title)).forEach(x=>n[x]=(n[x]||0)+1));
   // A word every task shares (like "furnace" on the furnace) says nothing about which task it was.
   return c.filter(t=>wordsOf(t.title).some(x=>w.includes(x)&&(c.length<2||n[x]<c.length))).map(t=>t.key).slice(0,3)}
+// For one line of work from a document: only the task or two that share the most words with it.
+function bestTasks(title,type,id){const w=wordsOf(title),ks=guessTasks(title,type,id);if(ks.length<2)return ks;
+  const sc=ks.map(k=>{const t=taskBy(k);return [k,t?new Set(wordsOf(t.title).filter(x=>w.includes(x))).size:0]});const mx=Math.max(...sc.map(x=>x[1]));return sc.filter(x=>x[1]===mx).map(x=>x[0]).slice(0,2)}
+
+/* ---------- SCAN a document (v4) ---------- */
+// scan: {hint:{type,id}, pages:[{blob,mime,name,url}], text, busy, rv}
+let scan=null;
+const KIND=SC.KINDS;
+const isPdf=f=>/pdf/.test(f.type||'')||/\.pdf$/i.test(f.name||'');
+function scanTargetOpts(sel,m){return targetOpts(sel)+(m&&m.newItem?`<option value="new:" ${sel==='new:'?'selected':''}>New: ${esc([m.newItem.name,m.newItem.brand,m.newItem.model].filter(Boolean).join(' '))}</option>`:'')}
+function dScan(hint){if(scan)scan.pages.forEach(p=>p.url&&URL.revokeObjectURL(p.url));scan={hint:hint||{type:'house',id:''},pages:[],text:'',busy:'',rv:null};renderScan()}
+function pagesHtml(){return scan.pages.length?`<div class="pages">${scan.pages.map((p,i)=>`<div class="pg">${p.mime==='application/pdf'?`<span class="pdf">PDF<br><small>${esc(p.name.slice(0,24))}</small></span>`:`<img src="${esc(p.url)}" alt="Page ${i+1}">`}${scan.rv?'':`<button class="x" data-act="spdel" data-i="${i}" aria-label="Remove page ${i+1}">×</button>`}</div>`).join('')}</div>`:''}
+function renderScan(){if(!scan)return;
+  if(scan.busy)return openDlg(`<h2>Reading it</h2><div class="vstat busy" role="status">${esc(scan.busy)}</div>${pagesHtml()}`);
+  if(scan.rv)return openDlg(scanReviewHtml());
+  const n=scan.pages.length,about=scan.hint.type!=='house'?targetName(scan.hint.type,scan.hint.id):'';
+  openDlg(`<h2>Scan a document${about?' for '+esc(about):''}</h2><p class="sub">A receipt, invoice, service report, warranty, manual, home inspection report or car service paper. Take a photo of each page, or pick a PDF. Gemini reads it, files it with the right appliance or car, logs the work and sets the next steps. You check everything before it's saved.</p>
+  ${pagesHtml()}
+  <div class="row"><label class="btn ${n?'':'pri'}" style="flex-direction:row">${n?'Add a page':'Take a photo'}<input type="file" accept="image/*" capture="environment" id="scancam" hidden></label><label class="btn" style="flex-direction:row">Choose photos or a PDF<input type="file" id="scanfile" multiple accept="application/pdf,.pdf,image/*" hidden></label></div>
+  <details class="sect"${scan.text?' open':''}><summary>Or paste the text of an email or invoice</summary><textarea id="scantext" rows="5" placeholder="Paste it here">${esc(scan.text)}</textarea></details>
+  ${gKey()?'':`<div class="note warn">Reading needs your Gemini key. <button class="btn sm" data-tab="settings">Add it in Settings</button> You can still keep the document without reading it.</div>`}
+  <div class="row"><button class="btn pri" data-act="scanread" ${n||scan.text?'':'disabled'}>${gKey()?'Read it':'Keep it'}${n>1?' ('+n+' pages)':''}</button>${gKey()&&n?'<button class="btn" data-act="scankeep">Keep it without reading</button>':''}<button class="btn" data-act="close">Cancel</button></div>`)}
+async function scanAdd(files){if(!scan)return;const t=$('scantext');if(t)scan.text=t.value;
+  for(const f of files){try{if(isPdf(f)){scan.pages.push({blob:f,mime:'application/pdf',name:f.name||'document.pdf',url:''})}else{const b=await AI.shrink(f,1800,.8);scan.pages.push({blob:b,mime:'image/jpeg',name:f.name||'photo',url:URL.createObjectURL(b)})}}catch(e){toast(e.message)}}
+  const tot=scan.pages.reduce((a,p)=>a+p.blob.size,0);if(tot>18e6){toast('That is over 18 MB in all. Remove a page or use a smaller PDF.')}
+  renderScan()}
+function knownList(){return S.items.filter(i=>!i.retired).map(i=>itemName(i)+([i.brand,i.model].filter(Boolean).length?' ('+[i.brand,i.model].filter(Boolean).join(' ')+')':'')).concat(S.cars.map(c=>carName(c)+' (car: '+[c.year,c.make,c.model].filter(Boolean).join(' ')+')'))}
+async function storePages(){const ids=[];for(const p of scan.pages){ids.push(await putPhoto(p.blob))}return ids}
+async function scanRead(){if(!scan)return;const t=$('scantext');if(t)scan.text=t.value.trim();
+  if(!scan.pages.length&&!scan.text)return toast('Add a photo, a PDF or some text first');
+  if(!gKey())return scanKeep();
+  if(scan.pages.reduce((a,p)=>a+p.blob.size,0)>18e6)return toast('That is over 18 MB in all. Remove a page or use a smaller PDF.');
+  const cur=scan;cur.busy='Gemini is reading '+(cur.pages.length>1?cur.pages.length+' pages':'it')+'. Long reports can take a minute...';renderScan();
+  try{const parts=[];for(const p of cur.pages)parts.push({b64:await AI.toB64(p.blob),mime:p.mime});if(cur.text)parts.push({text:cur.text});
+    const txt=await AI.ask(SC.scanBody(parts,{today:todayS(),zip:S.profile.zip,known:knownList(),about:cur.hint.type!=='house'?targetName(cur.hint.type,cur.hint.id):''}),gKey(),localStorage);
+    if(scan!==cur)return;cur.busy='';
+    const sc=SC.toScan(txt,{today:todayS()});
+    if(sc.kind==='inspection'){const ids=await storePages();const r=AI.toDoc(txt,{today:todayS()});
+      S.docs.push({id:uid(),title:sc.title,kind:'inspection',date:sc.date,added:todayS(),targetType:'house',targetId:'',logId:'',files:ids,notes:sc.summary});save();
+      prepReview(r,sc.title,ids.find((x,i)=>cur.pages[i].mime!=='application/pdf')||'');scan=null;closeDlg();setTab('house');return toast('Saved the report. Check what Gemini found under Documents.')}
+    cur.rv=buildRv(sc);renderScan()}
+  catch(e){if(scan===cur){cur.busy='';renderScan();toast(e.message)}}}
+async function scanKeep(){if(!scan)return;const cur=scan;if(!cur.pages.length)return toast('Add a photo or a PDF first');
+  const ids=await storePages();const d={id:uid(),title:'Document',kind:'other',date:todayS(),added:todayS(),targetType:cur.hint.type,targetId:cur.hint.id||'',logId:'',files:ids,notes:cur.text.slice(0,500)};S.docs.push(d);save();scan=null;render();dDoc(d.id);toast('Kept. Give it a name.')}
+function buildRv(sc){const m=SC.matchTarget(sc,S.items.filter(i=>!i.retired),S.cars,scan.hint);
+  const work=!['manual','warranty','other'].includes(sc.kind)||sc.work.length>0||sc.total>0;
+  return {sc,m,target:m.type==='new'?'new:':m.type+':'+(m.id||''),title:sc.title,date:sc.date||todayS(),log:work&&sc.kind!=='manual',cost:sc.total||(sc.parts+sc.labor)||'',parts:sc.parts||'',labor:sc.labor||'',vendor:sc.vendor.name,miles:sc.odometer||'',tasks:null,acts:null,keep:true}}
+function rvTarget(rv){const [tt,ti]=rv.target.split(':');return tt==='new'?{type:'new',id:''}:{type:tt||'house',id:ti||''}}
+function rvTasks(rv){const tg=rvTarget(rv);return tg.type==='new'?[]:P().filter(t=>t.target===tg.type&&(t.targetId||'')===(tg.id||'')&&t.status!=='off')}
+function rvCompute(rv){const tg=rvTarget(rv),ts=rvTasks(rv);
+  if(rv.tasks==null)rv.tasks=tg.type==='new'?[]:[...new Set((rv.sc.work.length?rv.sc.work:[rv.sc.title]).flatMap(w=>bestTasks(w,tg.type,tg.id)))].slice(0,6);
+  if(rv.acts==null)rv.acts=SC.nextActions(rv.sc.next,{tasks:ts,guess:x=>tg.type==='new'?[]:bestTasks(x,tg.type,tg.id),date:rv.date,today:todayS(),doneKeys:rv.log?rv.tasks:[]})}
+function actTxt(a){const t=a.key&&taskBy(a.key),n=a.n,mi=x=>x?x.toLocaleString()+' mi':'';
+  if(a.act==='fix')return ['Add to the Fix list ('+PRI[a.priority]+'): '+n.title,n.due?'by '+fmtD(n.due):''];
+  if(a.act==='every')return a.same?['Already on your plan: '+t.title,L.everyTxt(t.every)+(t.mi?' or '+mi(t.mi):'')]:['Change "'+t.title+'"',(a.every?L.everyTxt(a.every):'')+(a.mi?(a.every?' or ':'Every ')+mi(a.mi):'')];
+  if(a.act==='move')return a.same?['Already on your plan: '+t.title,'next '+fmtD(t.due)]:['Set "'+t.title+'" due',[a.due?fmtD(a.due):'',a.miles?'at '+mi(a.miles):''].filter(Boolean).join(' or ')];
+  if(a.act==='new')return ['New task: '+n.title,L.everyTxt(a.every)+(a.mi?' or '+mi(a.mi):'')+', first '+fmtD(a.firstDue)];
+  return ['One-time task: '+n.title,[a.due?'due '+fmtD(a.due):'',a.miles?'at '+mi(a.miles):''].filter(Boolean).join(' or ')]}
+function scanReviewHtml(){const rv=scan.rv,sc=rv.sc,m=rv.m;rvCompute(rv);const tg=rvTarget(rv),ts=rvTasks(rv);
+  const it=tg.type==='item'?item(tg.id):null,s=sc.subject;
+  const fill=it?['brand','model','serial'].filter(k=>s[k]&&!it[k]).map(k=>s[k]):[];
+  const w=sc.warranty,canWar=w&&w.end&&(tg.type==='item'||tg.type==='new');
+  const ck=(name,on,txt,sub,val)=>`<label class="ck rv"><input type="checkbox" name="${name}" ${val!=null?`value="${esc(val)}"`:''} ${on?'checked':''}> <span><b>${esc(txt)}</b>${sub?`<br><span class="sub">${esc(sub)}</span>`:''}</span></label>`;
+  let h=`<h2>Check what Gemini read</h2><p class="sub">${esc(KIND[sc.kind])}${sc.summary?': '+esc(sc.summary):''}</p>${pagesHtml()}
+  <form data-form="scansave" class="sect"><div class="grid"><label>Name<input name="title" required value="${esc(rv.title)}"></label><label>Date<input name="date" type="date" value="${esc(rv.date)}" max="${todayS()}"></label></div>
+  <label>For<select name="target" data-act="sctarget">${scanTargetOpts(rv.target,m)}</select></label>
+  ${!m.sure&&m.options.length>1&&tg.type!=='new'?`<p class="warnt">Check this one: it could be ${esc(m.options.slice(0,3).map(o=>targetName(o.type,o.id)).join(' or '))}.</p>`:''}
+  ${!m.sure&&!m.options.length&&tg.type==='house'?'<p class="sub">Gemini could not tell which appliance or car this is for. Pick it above, or leave it on House.</p>':''}
+  ${tg.type==='new'&&m.newItem?`<p class="sub">Adds ${esc(m.newItem.name)} to your House tab${[m.newItem.brand,m.newItem.model,m.newItem.serial].some(Boolean)?' with '+esc([m.newItem.brand,m.newItem.model,m.newItem.serial&&'serial '+m.newItem.serial].filter(Boolean).join(', ')):''}.</p>`:''}
+  ${fill.length?ck('fill',true,'Fill in '+fill.join(', ')+' on '+itemName(it)):''}`;
+  if(rv.log||sc.work.length||sc.total)h+=`<h3>Work done</h3>${ck('log',rv.log,'Log it'+(sc.work.length?': '+sc.work.slice(0,4).join(', '):''))}
+  <div class="grid"><label>Parts $<input name="parts" inputmode="decimal" value="${esc(rv.parts)}"></label><label>Labor $<input name="labor" inputmode="decimal" value="${esc(rv.labor)}"></label><label>Total $<input name="cost" inputmode="decimal" value="${esc(rv.cost)}"></label><label>Who did it<input name="vendor" value="${esc(rv.vendor)}" placeholder="Company name"></label>${tg.type==='car'?`<label>Odometer miles<input name="miles" inputmode="numeric" value="${esc(rv.miles)}"></label>`:''}</div>
+  ${ts.length?`<fieldset class="tasks"><legend>Tasks this covers</legend>${ts.map(t=>`<label class="ck"><input type="checkbox" name="task" value="${esc(t.key)}" ${rv.tasks.includes(t.key)?'checked':''}> ${esc(t.title)}</label>`).join('')}</fieldset>`:''}`;
+  if(canWar)h+=`<h3>Warranty</h3>${ck('war',true,'Warranty until '+fmtD(w.end),[w.covers,w.bought&&'bought '+fmtD(w.bought),w.price&&money(w.price)].filter(Boolean).join(' · '))}${L.days(todayS(),w.end)>30?ck('warrem',true,'Remind me a month before it ends'):''}`;
+  if(rv.acts.length)h+=`<h3>Next steps (${rv.acts.length})</h3>`+rv.acts.map((a,i)=>{const [t1,t2]=actTxt(a);return ck('nx',a.on,t1,t2,i)}).join('');
+  h+=`<h3>Keep</h3>${ck('keep',rv.keep,'Keep the document with '+(tg.type==='new'&&m.newItem?m.newItem.name:targetName(tg.type,tg.id)),scan.pages.length?scan.pages.length+(scan.pages.length===1?' page':' pages'):'')}
+  <div class="row"><button class="btn pri">Save</button><button class="btn" type="button" data-act="scanback">Back</button><button class="btn" type="button" data-act="close">Cancel</button></div></form>`;
+  return h}
+function rvRead(f){const rv=scan.rv,fd=new FormData(f);rv.title=String(fd.get('title')||'').trim()||rv.title;rv.date=D.test(String(fd.get('date')||''))?String(fd.get('date')):rv.date;
+  ['parts','labor','cost','vendor','miles'].forEach(k=>{if(fd.has(k))rv[k]=String(fd.get(k)||'').trim()});if(fd.has('log')||f.querySelector('[name=log]'))rv.log=!!fd.get('log');if(f.querySelector('[name=task]'))rv.tasks=fd.getAll('task').map(String);rv.keep=!!fd.get('keep');return fd}
+async function scanSave(f){const rv=scan.rv,sc=rv.sc,fd=rvRead(f),t=todayS();let tg=rvTarget(rv);const cur=scan;
+  const war=sc.warranty&&fd.get('war')?sc.warranty:null;let it=null;
+  if(tg.type==='new'){const ni=rv.m.newItem;it={id:uid(),cat:ni.cat,name:ni.name,brand:ni.brand,model:ni.model,serial:ni.serial,installed:war&&war.bought||'',warranty:'',location:'',size:'',notes:'',manual:'',photo:'',retired:''};S.items.push(it);tg={type:'item',id:it.id}}
+  else if(tg.type==='item')it=item(tg.id);
+  if(it&&fd.get('fill'))['brand','model','serial'].forEach(k=>{if(sc.subject[k]&&!it[k])it[k]=sc.subject[k]});
+  const imgIds=[];const ids=rv.keep||rv.log?await storePages():[];ids.forEach((id,i)=>{if(cur.pages[i].mime!=='application/pdf')imgIds.push(id)});
+  let logId='',done=[];const parts=num(rv.parts),labor=num(rv.labor);let cost=num(rv.cost)||parts+labor;
+  if(rv.log){let vid='';if(rv.vendor){let v=S.vendors.find(y=>y.name.toLowerCase()===rv.vendor.toLowerCase());if(!v){v={id:uid(),name:rv.vendor.slice(0,60),trade:tradeOf(rv.title+' '+sc.work.join(' ')+(tg.type==='car'?' car':'')),phone:sc.vendor.phone,email:'',notes:''};S.vendors.push(v)}vid=v.id}
+    const miles=tg.type==='car'?Math.round(num(rv.miles)):0;done=rv.tasks||[];
+    const l={id:uid(),date:rv.date,title:rv.title,targetType:tg.type,targetId:tg.id,tasks:done,vendorId:vid,parts,labor,cost,miles,notes:[sc.summary,sc.work.length>1?'Work: '+sc.work.join('; '):''].filter(Boolean).join('\n').slice(0,1000),photo:imgIds[0]||'',fixId:''};S.log.push(l);logId=l.id;
+    if(miles){const c=car(tg.id);if(c&&rv.date>=(c.milesAt||'')&&miles>=c.miles){c.miles=miles;c.milesAt=rv.date}}
+    done.forEach(k=>{const c=S.tasks[k];if(c){delete c.snooze;delete c.firstDue}})}
+  if(war&&it){it.warranty=war.end;if(!it.installed&&war.bought)it.installed=war.bought;
+    if(fd.get('warrem')){const cu={id:uid(),title:'Warranty ends '+fmtD(war.end)+': check '+itemName(it),area:'Custom',target:it.id,every:[1,'y'],on:null,mi:0,who:'DIY',how:war.covers?'Covers: '+war.covers:'',vendorId:'',once:true,atMiles:0};S.custom.push(cu);S.tasks['c:'+cu.id]={firstDue:L.addD(war.end,-30)}}}
+  const picks=new Set(fd.getAll('nx').map(Number));let nn=0;const tgt=tg.type==='house'?'house':tg.id;
+  rv.acts.forEach((a,i)=>{if(!picks.has(i))return;const n=a.n;nn++;
+    if(a.act==='fix')S.fixes.push({id:uid(),title:n.title,priority:a.priority,status:'open',targetType:tg.type,targetId:tg.id,vendorId:'',location:'',notes:('From "'+rv.title+'" on '+fmtD(rv.date)+(n.due?'. Do it by '+fmtD(n.due):'')+'.'),created:t,done:''});
+    else if(a.act==='every'){const c=chg(a.key);if(a.every)c.every=a.every;if(a.mi)c.mi=a.mi}
+    else if(a.act==='move'){const c=chg(a.key);if(a.due)c.dueBy=a.due;if(a.miles)c.dueMiles=a.miles;c.dueFrom=rv.date;delete c.snooze;delete c.firstDue}
+    else{const cu={id:uid(),title:n.title,area:'Custom',target:tgt,every:a.act==='new'?a.every:[1,'y'],on:null,mi:a.act==='new'?a.mi||0:0,who:'DIY or pro',how:'From "'+rv.title+'"',vendorId:'',once:a.act==='once',atMiles:a.act==='once'?a.miles||0:0};S.custom.push(cu);const due=a.act==='new'?a.firstDue:a.due;if(due)S.tasks['c:'+cu.id]={firstDue:due}}});
+  if(rv.keep)S.docs.push({id:uid(),title:rv.title,kind:sc.kind,date:rv.date,added:t,targetType:tg.type,targetId:tg.id,logId,files:ids,notes:sc.summary});
+  else ids.filter(x=>x!==imgIds[0]||!logId).forEach(delPhoto);
+  S=norm(S);save();cur.pages.forEach(p=>p.url&&URL.revokeObjectURL(p.url));scan=null;closeDlg();render();
+  toast(['Saved',logId?'work logged'+(done.length?' ('+done.length+(done.length===1?' task':' tasks')+' moved ahead)':''):'',war&&it?'warranty set':'',nn?nn+(nn===1?' next step':' next steps'):'',rv.keep?'document kept':''].filter(Boolean).join(', '))}
+
+/* ---------- document binder ---------- */
+const docsFor=(type,id)=>S.docs.filter(d=>d.targetType===type&&(d.targetId||'')===(id||'')).sort((a,b)=>(b.date||b.added)<(a.date||a.added)?-1:1);
+function docRow(d,tag){return `<button class="item" data-act="doc" data-id="${esc(d.id)}"><span class="bar"></span><span><span class="ti">${esc(d.title)}</span><span class="me"><span>${esc(KIND[d.kind])}</span>${d.date?`<span>${fmtD(d.date)}</span>`:''}${tag&&d.targetType!=='house'?`<span class="tag">${esc(targetName(d.targetType,d.targetId))}</span>`:''}<span>${d.files.length} ${d.files.length===1?'page':'pages'}</span></span></span></button>`}
+function docsSect(type,id,label){const ds=docsFor(type,id);return `<div class="spread"><h3>Documents</h3><button class="btn sm" data-act="scan" data-type="${type}" data-id="${esc(id||'')}">${esc(label||'Scan a document')}</button></div>${ds.length?`<div class="list">${ds.map(d=>docRow(d)).join('')}</div>`:'<div class="empty">No documents yet.</div>'}`}
+async function fileKinds(d){const out=[];for(const f of d.files){const b=await getPhoto(f);out.push(b&&b.type==='application/pdf'?'pdf':'img')}return out}
+async function dDoc(id){const d=S.docs.find(x=>x.id===id);if(!d)return;const ks=await fileKinds(d);const l=d.logId&&S.log.find(x=>x.id===d.logId);
+  openDlg(`<h2>${esc(d.title)}</h2><p class="sub">${esc(KIND[d.kind])}${d.date?' · '+fmtD(d.date):''} · ${esc(targetName(d.targetType,d.targetId))}</p>${d.notes?`<p>${esc(d.notes)}</p>`:''}
+  <div class="pages big">${d.files.map((f,i)=>ks[i]==='pdf'?`<a class="btn" data-file="${esc(f)}" target="_blank" rel="noopener" hidden>Open the PDF</a>`:`<img data-photo="${esc(f)}" alt="Page ${i+1}" hidden>`).join('')||'<span class="sub">No pages.</span>'}</div>
+  ${l?`<p><button class="linkbtn" data-act="entry" data-id="${esc(l.id)}">Open the log entry: ${esc(l.title)}, ${fmtD(l.date)}</button></p>`:''}
+  <form data-form="docedit" data-id="${esc(d.id)}" class="sect"><div class="grid"><label>Name<input name="title" required value="${esc(d.title)}"></label><label>Date<input name="date" type="date" value="${esc(d.date)}"></label>
+  <label>Kind<select name="kind">${Object.entries(KIND).map(([k,n])=>`<option value="${k}" ${d.kind===k?'selected':''}>${n}</option>`).join('')}</select></label><label>For<select name="target">${targetOpts(d.targetType+':'+(d.targetId||''))}</select></label></div>
+  <div class="row"><button class="btn pri">Save</button><button class="btn bad" type="button" data-act="docdel" data-id="${esc(d.id)}">Delete</button><button class="btn" type="button" data-act="close">Close</button></div></form>`)}
+function docDel(id){const d=S.docs.find(x=>x.id===id);if(!d||!confirm('Delete this document and its pages? Any log entry stays.'))return;
+  const used=new Set(SC.fileIdsOf(Object.assign({},S,{docs:S.docs.filter(x=>x!==d)})));d.files.filter(f=>!used.has(f)).forEach(delPhoto);S.docs=S.docs.filter(x=>x!==d);save();closeDlg();render();toast('Deleted')}
+
+/* ---------- backup with photos and documents ---------- */
+const blobUrl=b=>new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok(String(r.result));r.onerror=()=>no(r.error);r.readAsDataURL(b)});
+async function backupNow(){toast('Making the backup...');flushNow();const parts=['{"app":"house-care","v":2,"at":'+JSON.stringify(new Date().toISOString())+',"data":'+JSON.stringify(S)+',"files":{'];let n=0,miss=0;
+  for(const id of SC.fileIdsOf(S)){const b=await getPhoto(id);if(!b){miss++;continue}parts.push((n?',':'')+JSON.stringify(id)+':'+JSON.stringify(await blobUrl(b)));n++}
+  parts.push('}}');const blob=new Blob(parts,{type:'application/json'});
+  try{const u=URL.createObjectURL(blob);const a=document.createElement('a');a.href=u;a.download='house-care-backup-'+todayS()+'.json';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),120000)}catch(e){return toast('Could not save the file')}
+  toast('Backup ready: your data'+(n?' and '+n+(n===1?' photo or document':' photos and documents'):'')+', '+(blob.size>1e6?Math.round(blob.size/1e5)/10+' MB':Math.max(1,Math.round(blob.size/1e3))+' KB')+'. Save it to Files or iCloud Drive.')}
+async function restoreFiles(files){let n=0;if(!files||typeof files!=='object')return 0;
+  for(const [k,v] of Object.entries(files)){const id=id_(k);const p=SC.dataUrlParts(v);if(!id||!p)continue;try{const bin=atob(p.b64);const u=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);await putPhotoAs(id,new Blob([u],{type:p.mime}));n++}catch(e){}}
+  return n}
 
 /* ---------- CARS ---------- */
 function vCars(){const t=todayS();
@@ -417,6 +552,7 @@ function vCars(){const t=todayS();
     <p class="sub">${esc([c.year,c.make,c.model].filter(Boolean).join(' '))} · ${{gas:'Gas',hybrid:'Hybrid',ev:'Electric'}[c.fuel]}${est?' · about '+est.toLocaleString()+' mi':''}</p>
     <form class="row" data-form="miles" data-id="${esc(c.id)}"><input name="m" inputmode="numeric" placeholder="Odometer now" aria-label="Odometer miles" style="flex:1"><button class="btn sm">Update miles</button></form>
     ${c.fuel==='ev'&&/^0[78]/.test(S.profile.zip||'')?'<p class="sub">Electric cars are exempt from New Jersey inspection.</p>':''}
+    <div class="row"><button class="btn sm" data-act="scan" data-type="car" data-id="${esc(c.id)}">Scan a service paper</button>${docsFor('car',c.id).length?`<span class="sub">${docsFor('car',c.id).length} documents. Tap Edit to see them.</span>`:''}</div>
     <h4>Coming up</h4>${list(up.length?up:ts.filter(x=>x.status!=='new').slice(0,3),'Nothing soon.')}
     ${ts.some(x=>x.status==='new')?`<p class="sub">${ts.filter(x=>x.status==='new').length} tasks have no history. <button class="linkbtn" data-act="history">Fill in history</button></p>`:''}
     <p class="sub">Spent ${t.slice(0,4)}: ${money(S.log.filter(l=>l.targetType==='car'&&l.targetId===c.id&&l.date.startsWith(t.slice(0,4))).reduce((a,l)=>a+costOf(l),0))}</p></div>`}).join('')+`</div>`;
@@ -428,7 +564,7 @@ function dCar(c,isNew){openDlg(`<h2>${isNew?'Add a car':esc(carName(c))}</h2><fo
   <label>Inspection due<input name="insp" type="month" value="${esc((c.inspDue||'').slice(0,7))}"></label><label>Registration due<input name="reg" type="month" value="${esc((c.regDue||'').slice(0,7))}"></label>
   <label class="ck"><input type="checkbox" name="wt" ${c.winterTires?'checked':''}> Winter tires</label></div>
   <label>Notes<textarea name="notes" rows="2" placeholder="Tire size, VIN, service center...">${esc(c.notes||'')}</textarea></label>
-  <div class="row"><button class="btn pri">Save</button>${!isNew?`<button class="btn bad" type="button" data-act="cardel" data-id="${esc(c.id)}">Remove car</button>`:''}<button class="btn" type="button" data-act="close">Cancel</button></div></form>`)}
+  <div class="row"><button class="btn pri">Save</button>${!isNew?`<button class="btn bad" type="button" data-act="cardel" data-id="${esc(c.id)}">Remove car</button>`:''}<button class="btn" type="button" data-act="close">Cancel</button></div></form>${!isNew?`<div class="sect">${docsSect('car',c.id,'Scan a service paper')}</div>`:''}`)}
 
 /* ---------- VENDORS ---------- */
 function vVendors(){const by={};S.vendors.forEach(v=>(by[v.trade]=by[v.trade]||[]).push(v));
@@ -482,7 +618,7 @@ function vSettings(){const k=gKey(),f=k?'':foundKey(),fi=feedInfo(),st=S.setting
   <form class="row" data-form="gkey"><input name="k" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Gemini API key" placeholder="${k?'Paste a new key to replace it':'Paste your Gemini API key'}" style="flex:1;min-width:200px"><button class="btn${k?'':' pri'}">Save key</button></form></div>
   </div><div>
   <div class="sect"><h2>Your home</h2><div class="row"><button class="btn" data-act="editprofile">Edit home details</button></div></div>
-  <div class="sect"><h2>Backup</h2><p class="sub">Everything is kept on this phone only. Save a backup file now and then (to Files or iCloud Drive). Photos are not in the backup.</p><div class="row"><button class="btn" data-act="backup">Save backup file</button><label class="btn" style="flex-direction:row">Restore from file<input type="file" id="restore" accept=".json,application/json" hidden></label></div></div>
+  <div class="sect"><h2>Backup</h2><p class="sub">Everything is kept on this phone only. Save a backup file now and then (to Files or iCloud Drive). It holds your data, photos and documents, so it can be large.</p><div class="row"><button class="btn" data-act="backup">Save backup file</button><label class="btn" style="flex-direction:row">Restore from file<input type="file" id="restore" accept=".json,application/json" hidden></label></div></div>
   <div class="sect"><h2>Add to your iPhone</h2><p class="sub">In Safari, tap Share, then Add to Home Screen. House Care then opens like an app and works offline.</p></div>
   <div class="sect"><h2>Start over</h2><button class="btn bad" data-act="wipe">Erase everything on this phone</button></div></div></div>`}
 
@@ -528,6 +664,8 @@ function newVendorThen(sel){const name=prompt('Vendor name');if(!name||!name.tri
 document.addEventListener('change',async ev=>{const el=ev.target;
   if(el.matches('select[name=vendor]')&&el.value==='__new')return newVendorThen(el);
   if(el.dataset.act==='etarget'){const f=el.form;const d=readEntry(f);d.id=f.dataset.id;d.tasks=[];return dEntry(Object.assign({},S.log.find(l=>l.id===d.id)||{},d),!S.log.some(l=>l.id===d.id))}
+  if(el.id==='scancam'||el.id==='scanfile'){const fs=[...el.files];el.value='';if(fs.length)await scanAdd(fs);return}
+  if(el.dataset.act==='sctarget'&&scan&&scan.rv){rvRead(el.form);scan.rv.target=el.value;scan.rv.tasks=null;scan.rv.acts=null;return renderScan()}
   if(el.dataset.act==='hq'){histPick(el.dataset.k,el.value);const row=el.closest('.hrow');if(row&&el.value)row.classList.add('donehq');return}
   if(el.id==='hphoto'&&el.files[0]){try{const b=await AI.shrink(el.files[0],1400,.8);const id=await putPhoto(b);if(S.profile.photo)delPhoto(S.profile.photo);S.profile.photo=id;save();render()}catch(e){toast(e.message)}return}
   if(el.id==='rcpt'&&el.files[0]){const st=$('rcptst');try{const b=await AI.shrink(el.files[0],1600,.8);draftPhoto=await putPhoto(b);if(st)st.textContent='Receipt photo added';
@@ -537,12 +675,9 @@ document.addEventListener('change',async ev=>{const el=ev.target;
       const txt=await AI.ask(AI.labelBody(await AI.toB64(b),'image/jpeg',{hint:f&&f.name.value}),gKey(),localStorage);const r=AI.toLabel(txt);
       if(f){if(r.cat!=='other'||!f.cat.value)f.cat.value=r.cat;['brand','model','serial','size'].forEach(k=>{if(r[k])f[k].value=r[k]});if(r.installed&&!f.installed.value)f.installed.value=r.installed;if(r.name&&!f.name.value)f.name.value=r.name;if(r.notes)f.notes.value=[f.notes.value,r.notes].filter(Boolean).join('\n')}
       if(st)st.textContent=r.brand||r.model?'Filled in from the label. Check it, then Save.':'Could not read much. Try a closer, sharper photo.'}catch(e){if(st)st.textContent=e.message}return}
-  if(el.id==='docfile'&&el.files[0]){const file=el.files[0];busy='Gemini is reading '+file.name+'. Big reports take up to a minute...';render();
-    try{let input,photo='';if(/pdf/.test(file.type)||/\.pdf$/i.test(file.name)){if(file.size>18e6)throw new Error('That PDF is over 18 MB. Try a smaller copy.');input={b64:await AI.toB64(file),mime:'application/pdf'}}else{const b=await AI.shrink(file,2000,.85);photo=await putPhoto(b);input={b64:await AI.toB64(b),mime:'image/jpeg'}}
-      const txt=await AI.ask(AI.docBody(input,{today:todayS(),zip:S.profile.zip,tag:file.name}),gKey(),localStorage);prepReview(AI.toDoc(txt,{today:todayS()}),file.name,photo)}catch(e){toast(e.message)}busy='';render();return}
   if(el.id==='restore'&&el.files[0]){try{const o=JSON.parse(await el.files[0].text());const d=o&&o.data;if(!o||o.app!=='house-care'||!d||typeof d!=='object'||Array.isArray(d)||!d.profile||typeof d.profile!=='object'||!['items','cars','log'].every(k=>d[k]==null||Array.isArray(d[k])))throw new Error('x');
     const nn=norm(d);if(!nn.profile.setup&&!nn.items.length&&!nn.log.length)throw new Error('x');
-    if(!confirm('Replace everything on this phone with this backup'+(/^\d{4}-\d{2}-\d{2}/.test(o.at||'')?' from '+o.at.slice(0,10):'')+'? It has '+nn.items.length+' items, '+nn.cars.length+' cars and '+nn.log.length+' log entries.')){el.value='';return}const keep=S;try{S=norm(o.data);render();save();toast('Backup restored')}catch(e){S=keep;render();toast('That backup could not be used')}}catch(e){toast('That is not a House Care backup file')}el.value='';return}
+    if(!confirm('Replace everything on this phone with this backup'+(/^\d{4}-\d{2}-\d{2}/.test(o.at||'')?' from '+o.at.slice(0,10):'')+'? It has '+nn.items.length+' items, '+nn.cars.length+' cars and '+nn.log.length+' log entries.')){el.value='';return}const keep=S;try{const nf=await restoreFiles(o.files);S=norm(o.data);render();save();toast('Backup restored'+(nf?' with '+nf+(nf===1?' photo or document':' photos and documents'):''))}catch(e){S=keep;render();toast('That backup could not be used')}}catch(e){toast('That is not a House Care backup file')}el.value='';return}
 });
 function prepReview(r,src,photo){const have=new Set(S.items.filter(i=>!i.retired).map(i=>i.cat));r.items.forEach(x=>x.dup=x.cat!=='other'&&have.has(x.cat));const lk=new Set(S.log.map(l=>l.date+'|'+l.title.toLowerCase()));r.history=r.history.filter(h=>!lk.has(h.date+'|'+h.title.toLowerCase()));r.source=src;r.photo=photo;docReview=r}
 document.addEventListener('submit',async ev=>{const f=ev.target,k=f.dataset.form;if(!k)return;ev.preventDefault();const fd=new FormData(f),t=todayS();
@@ -554,6 +689,8 @@ document.addEventListener('submit',async ev=>{const f=ev.target,k=f.dataset.form
     if(d.fixId){const fx=S.fixes.find(x=>x.id===d.fixId);if(fx){fx.status='done';fx.done=d.date}}
     const apid=String(new FormData(f).get('apptId')||'');if(apid){const ap=S.appts.find(x=>x.id===apid);if(ap)ap.done=true}
     S=norm(S);save();closeDlg();render();return toast(d.tasks.length?'Logged. The plan moved '+(d.tasks.length===1?'that task':'those '+d.tasks.length+' tasks')+' ahead.':'Logged')}
+  if(k==='scansave'){if(!scan||!scan.rv)return;try{await scanSave(f)}catch(e){console.error(e);toast('Could not save: '+e.message)}return}
+  if(k==='docedit'){const d=S.docs.find(x=>x.id===f.dataset.id);if(!d)return;const [tt,ti]=String(fd.get('target')||'house:').split(':');d.title=String(fd.get('title')||'').trim()||d.title;d.date=String(fd.get('date')||'');d.kind=String(fd.get('kind')||'other');d.targetType=tt||'house';d.targetId=ti||'';S=norm(S);save();closeDlg();render();return toast('Saved')}
   if(k==='tset'){const kk=f.dataset.k,c=chg(kk),n=+fd.get('n'),u=String(fd.get('u'));const tt=taskBy(kk);
     if(n>0&&tt&&(n!==tt.every[0]||u!==tt.every[1]))c.every=[n,u];if(fd.has('mi')){const m=num(fd.get('mi'));if(!tt||m!==tt.mi)c.mi=m}
     const ld=String(fd.get('last')||'');if(ld)c.lastDone=ld;else delete c.lastDone;const nt=String(fd.get('note')||'').trim();if(nt)c.note=nt;else delete c.note;
@@ -579,12 +716,11 @@ document.addEventListener('submit',async ev=>{const f=ev.target,k=f.dataset.form
   if(k==='rem'){S.settings.remindAt=String(fd.get('at')||'08:00');S.settings.digestDay=+fd.get('dd');S.settings.digestAt=String(fd.get('dt')||'18:00');S=norm(S);save();render();return toast('Saved')}
   if(k==='gkey'){const v=String(fd.get('k')||'').trim();if(!AI.looksLikeKey(v))return toast('That does not look like a Gemini key. It starts with AIza.');try{localStorage.setItem(KEYK,v)}catch(e){}render();return toast('Gemini key saved')}
   if(k==='feed'){const v=String(fd.get('t')||'').trim();if(!IC.looksLikeToken(v))return toast('That does not look like a GitHub token. It starts with ghp_ or github_pat_.');try{localStorage.setItem(TOKK,v);localStorage.setItem(FEEDK,JSON.stringify({}))}catch(e){}toast('Making your calendar...');if(await pushFeedNow())toast('Calendar ready. Tap Subscribe in Calendar.');else{try{localStorage.removeItem(FEEDK)}catch(e){}}render();return}
-  if(k==='docpaste'){const tx=String(fd.get('t')||'').trim();if(!tx)return toast('Paste the text first');closeDlg();busy='Gemini is reading the text...';render();try{const txt=await AI.ask(AI.docBody({text:tx},{today:t,zip:S.profile.zip,tag:'pasted text'}),gKey(),localStorage);prepReview(AI.toDoc(txt,{today:t}),'the pasted text','')}catch(e){toast(e.message)}busy='';render();return}
 });
 document.addEventListener('click',async ev=>{const b=ev.target.closest('[data-tab],[data-act]');if(!b)return;
   if(b.dataset.tab){if(dlg.open)closeDlg();return setTab(b.dataset.tab)}
   const a=b.dataset.act,id=b.dataset.id,k=b.dataset.k,t=todayS();
-  if(['etarget','hq'].includes(a))return;
+  if(['etarget','hq','sctarget'].includes(a))return;
   if(b.tagName==='A')return;
   ev.preventDefault();
   switch(a){
@@ -624,7 +760,7 @@ document.addEventListener('click',async ev=>{const b=ev.target.closest('[data-ta
   case 'item':{const i=item(id);return i&&dItem(i,false)}
   case 'replace':{const i=item(id);if(!confirm('Mark this '+itemName(i)+' as replaced today and add the new one? Its history stays.'))return;i.retired=t;const n={id:uid(),cat:i.cat,name:i.name,brand:'',model:'',serial:'',installed:t,warranty:'',location:i.location,size:i.size,notes:'',manual:'',photo:'',retired:''};S.items.push(n);
     Object.keys(S.tasks).filter(x=>x.endsWith(':'+i.id)).forEach(x=>{const c=S.tasks[x];if(c.every||c.off||c.note){S.tasks[x.replace(':'+i.id,':'+n.id)]={every:c.every,off:c.off,note:c.note}}});save();render();toast('Add the new one\'s details');return dItem(n,false)}
-  case 'idel':{const i=item(id);if(!confirm('Delete '+itemName(i)+'? Its log entries stay.'))return;if(i.photo)delPhoto(i.photo);S.items=S.items.filter(x=>x.id!==id);save();closeDlg();return render()}
+  case 'idel':{const i=item(id);if(!confirm('Delete '+itemName(i)+'? Its log entries stay.'))return;if(i.photo)delPhoto(i.photo);S.docs.forEach(d=>{if(d.targetType==='item'&&d.targetId===id){d.targetType='house';d.targetId=''}});S.items=S.items.filter(x=>x.id!==id);save();closeDlg();return render()}
   case 'suggest':{const i=item(id);b.disabled=true;b.textContent='Asking Gemini...';try{const txt=await AI.ask(AI.suggestBody(i,{today:t,zip:S.profile.zip}),gKey(),localStorage);const s=AI.toSuggest(txt);if(!s.length){toast('No suggestions');return dItem(i,false)}
       openDlg(`<h2>Suggested for ${esc(itemName(i))}</h2><p class="sub">Tick the ones to add.</p>${s.map((x,j)=>`<label class="ck rv"><input type="checkbox" data-sg="${j}" checked> <span><b>${esc(x.title)}</b><br><span class="sub">${esc(L.everyTxt(x.every))} · ${esc(x.who)}${x.how?' · '+esc(x.how):''}</span></span></label>`).join('')}<div class="row"><button class="btn pri" data-act="sgadd" data-id="${esc(i.id)}">Add ticked</button><button class="btn" data-act="item" data-id="${esc(i.id)}">Back</button></div>`);sgList=s}catch(e){toast(e.message);dItem(i,false)}return}
   case 'sgadd':{(sgList||[]).forEach((x,j)=>{const c=document.querySelector(`input[data-sg="${j}"]`);if(c&&c.checked)S.custom.push({id:uid(),title:x.title,area:'Custom',target:id,every:x.every,on:x.on,mi:0,who:x.who,how:x.how,vendorId:''})});S=norm(S);save();render();return dItem(item(id),false)}
@@ -634,7 +770,7 @@ document.addEventListener('click',async ev=>{const b=ev.target.closest('[data-ta
     <div class="row"><label style="flex:1">Who<select name="who"><option>DIY</option><option>Pro</option><option>DIY or pro</option></select></label></div><label>Tip<input name="how" placeholder="Optional"></label><div class="row"><button class="btn pri">Add</button><button class="btn" type="button" data-act="close">Cancel</button></div></form>`);
   case 'newcar':return dCar({fuel:'gas'},true);
   case 'car':return dCar(car(id),false);
-  case 'cardel':if(!confirm('Remove this car? Its log entries stay.'))return;S.cars=S.cars.filter(c=>c.id!==id);save();closeDlg();return render();
+  case 'cardel':if(!confirm('Remove this car? Its log entries stay.'))return;S.docs.forEach(d=>{if(d.targetType==='car'&&d.targetId===id){d.targetType='house';d.targetId=''}});S.cars=S.cars.filter(c=>c.id!==id);save();closeDlg();return render();
   case 'newvendor':return dVendor({trade:'plumber'},true);
   case 'vendor':return dVendor(vendor(id),false);
   case 'vdel':if(!confirm('Delete this vendor? Their log entries stay.'))return;S.vendors=S.vendors.filter(v=>v.id!==id);S.custom=S.custom.filter(c=>c.vendorId!==id);save();closeDlg();return render();
@@ -643,8 +779,14 @@ document.addEventListener('click',async ev=>{const b=ev.target.closest('[data-ta
   case 'setupcancel':setupDraft=null;setupStep=0;editing=false;return render();
   case 'setupcar':{const f=document.querySelector('form[data-form=setup]');readSetup(f);setupDraft.cars=(setupDraft.cars||[]).concat([{fuel:'gas'}]);return render()}
   case 'setupcardel':{const f=document.querySelector('form[data-form=setup]');readSetup(f);setupDraft.cars.splice(+b.dataset.i,1);return render()}
-  case 'docpaste':return openDlg(`<h2>Paste document text</h2><form data-form="docpaste" class="sect"><textarea name="t" rows="8" placeholder="Paste an inspection report section, an invoice or an email"></textarea><div class="row"><button class="btn pri">Read with Gemini</button><button class="btn" type="button" data-act="close">Cancel</button></div></form>`);
   case 'docsave':return saveDoc();
+  case 'scan':return dScan(b.dataset.type?{type:b.dataset.type,id:id||''}:{type:'house',id:''});
+  case 'spdel':if(scan){const p=scan.pages.splice(+b.dataset.i,1)[0];if(p&&p.url)URL.revokeObjectURL(p.url);const tx=$('scantext');if(tx)scan.text=tx.value;renderScan()}return;
+  case 'scanread':return scanRead();
+  case 'scankeep':return scanKeep();
+  case 'scanback':if(scan){scan.rv=null;renderScan()}return;
+  case 'doc':return dDoc(id);
+  case 'docdel':return docDel(id);
   case 'docdrop':docReview=null;return render();
   case 'voice':return dVoice();
   case 'listen':return listen();
@@ -653,7 +795,7 @@ document.addEventListener('click',async ev=>{const b=ev.target.closest('[data-ta
   case 'keyuse':{const f=foundKey();if(f)try{localStorage.setItem(KEYK,f)}catch(e){}toast('Gemini key saved');return render()}
   case 'keydel':try{localStorage.removeItem(KEYK)}catch(e){}return render();
   case 'keytest':b.textContent='Testing...';fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=1',{headers:{'x-goog-api-key':gKey()}}).then(r=>toast(r.ok?'The key works':r.status===429?'The key works, but the free limit is used up for now':'Google did not accept this key')).catch(()=>toast('Could not reach Google')).finally(()=>{b.textContent='Test it'});return;
-  case 'backup':return dl('house-care-backup-'+t+'.json',JSON.stringify({app:'house-care',v:1,at:new Date().toISOString(),data:S},null,1),'application/json');
+  case 'backup':return backupNow();
   case 'wipe':if(!confirm('Erase everything House Care saved on this phone, including photos, your Gemini key and the calendar link? Save a backup first if you might want it.'))return;if(!confirm('Really erase it all?'))return;S=BLANK();clearTimeout(feedTimer);try{Object.keys(localStorage).filter(x=>x.startsWith('housecare')).forEach(x=>localStorage.removeItem(x))}catch(e){}try{const db=await pdb();db.transaction('photos','readwrite').objectStore('photos').clear()}catch(e){}setupDraft=null;setupStep=0;save();return setTab('home');
   }
 });
