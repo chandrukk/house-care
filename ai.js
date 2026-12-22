@@ -48,10 +48,10 @@
       profile: {
         type: 'OBJECT', properties: {
           built: { type: 'STRING', description: 'Year built' }, beds: { type: 'STRING' }, baths: { type: 'STRING' }, sqft: { type: 'STRING' },
-          heat: { type: 'STRING', enum: ['furnace', 'boiler', 'heatpump', 'electric', 'none', ''] }, fuel: { type: 'STRING', enum: ['gas', 'oil', 'propane', 'electric', ''] },
-          cool: { type: 'STRING', enum: ['central', 'heatpump', 'minisplit', 'window', 'none', ''] },
-          roof: { type: 'STRING', description: 'Roof material and age if stated' }, basement: { type: 'STRING', enum: ['finished', 'unfinished', 'crawl', 'slab', ''] },
-          water: { type: 'STRING', enum: ['city', 'well', ''] }, sewer: { type: 'STRING', enum: ['city', 'septic', ''] },
+          heat: { type: 'STRING', enum: ['furnace', 'boiler', 'heatpump', 'electric', 'none'] }, fuel: { type: 'STRING', enum: ['gas', 'oil', 'propane', 'electric'] },
+          cool: { type: 'STRING', enum: ['central', 'heatpump', 'minisplit', 'window', 'none'] },
+          roof: { type: 'STRING', description: 'Roof material and age if stated' }, basement: { type: 'STRING', enum: ['finished', 'unfinished', 'crawl', 'slab'] },
+          water: { type: 'STRING', enum: ['city', 'well'] }, sewer: { type: 'STRING', enum: ['city', 'septic'] },
         },
       },
       items: { type: 'ARRAY', items: { type: 'OBJECT', properties: { category: { type: 'STRING', enum: cats() }, name: { type: 'STRING' }, brand: { type: 'STRING' }, model: { type: 'STRING' }, installed: { type: 'STRING', description: 'YYYY, YYYY-MM or YYYY-MM-DD when stated or the age is given' }, location: { type: 'STRING' }, condition: { type: 'STRING' } }, required: ['category'] } },
@@ -64,7 +64,7 @@
     return ['You read home documents for a home maintenance app: home inspection reports, contractor invoices and receipts.',
       'Today is ' + ctx.today + '.' + (ctx.zip ? ' The home is in ZIP ' + ctx.zip + '.' : ''),
       ctx.tag ? 'The owner labelled this "' + ctx.tag + '".' : '',
-      '- profile: facts about the house that are stated (year built, bedrooms, heating type...). Leave unknown fields empty.',
+      '- profile: facts about the house that are stated (year built, bedrooms, heating type...). Leave out what is unknown.',
       '- items: each system or appliance named (furnace, water heater, AC, sump pump, washer...), with brand, model and install year or age when stated. For "15 years old", give the year as today minus 15.',
       '- history: work already done, only when there is a date. A receipt or invoice is usually one history entry with its total cost and the company name and phone.',
       '- issues: defects or recommended repairs from an inspection that still need doing. urgent = safety or active leaks, soon = within a few months, later = monitor.',
@@ -131,15 +131,23 @@
     const parts = j && j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts;
     const text = parts ? parts.map((p) => p.text || '').join('') : '';
     if (!text) { const why = j && j.promptFeedback && j.promptFeedback.blockReason; throw new Error(why ? 'Gemini would not read it (' + why + ')' : 'Gemini sent back an empty answer'); }
+    const cut = j.candidates[0].finishReason === 'MAX_TOKENS', wantsJson = (payload.generationConfig || {}).responseMimeType === 'application/json';
+    if (cut || (wantsJson && !parseJson(text))) { const err = new Error('The answer was cut off'); err.cut = true; throw err; }
     return text;
   }
   async function ask(payload, key, store, fetchFn) {
     let saved = ''; try { saved = store && store.getItem(MODEL_KEY) || ''; } catch (e) { }
     const order = saved ? [saved, ...MODELS.filter((m) => m !== saved)] : MODELS;
-    let last;
+    // A model that is gone is not asked again. One that is only busy or over its limit is skipped this time.
+    let last, busy = false;
     for (const m of order) {
-      try { const t = await call(m, key, payload, fetchFn); try { store && store.setItem(MODEL_KEY, m); } catch (e) { } return t; }
-      catch (e) { last = e; if (e.status !== 404 && !(e.status === 400 && /model/i.test(e.message))) break; }
+      try { const t = await call(m, key, payload, fetchFn); if (!busy) try { store && store.setItem(MODEL_KEY, m); } catch (e) { } return t; }
+      catch (e) {
+        const gone = e.status === 404 || (e.status === 400 && /model/i.test(e.message)), later = e.status === 429 || e.status >= 500;
+        if (!last || !gone) last = e;
+        if (later) busy = true;
+        if (!gone && !later) break;
+      }
     }
     throw friendly(last);
   }
@@ -147,6 +155,8 @@
     const s = e && e.status, m = (e && e.message) || '';
     if ((s === 400 && /api key/i.test(m)) || s === 401 || s === 403) return new Error('Google did not accept the Gemini key. Check it in Settings.');
     if (s === 429) return new Error('Gemini says the free limit is used up for now. Try again in a minute, or tomorrow.');
+    if (s >= 500) return new Error('Gemini is busy right now. Try again in a few minutes.');
+    if (e && e.cut) return new Error('Gemini\'s answer was cut off. Try again, or scan fewer pages at a time.');
     if (!s && /fetch|network|load/i.test(m)) return new Error('Could not reach Gemini. Check your connection and try again.');
     return new Error('Gemini could not read it: ' + m);
   }

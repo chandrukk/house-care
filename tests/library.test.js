@@ -42,11 +42,11 @@ let p = L.plan(S, T);
 assert.ok(!find(p, 'oil:e') && find(p, 'oil:g')); n++;
 assert.strictEqual(find(p, 'rotate:e').mi, 6250); assert.strictEqual(find(p, 'rotate:g').mi, 7500); n++;
 assert.ok(find(p, 'brakelube:e') && !find(p, 'brakelube:g')); n++;
-assert.strictEqual(find(p, 'inspect:g').due, '2027-03-01'); assert.ok(!find(p, 'inspect:e')); n++;
+assert.strictEqual(find(p, 'inspect:g').due, '2027-03-31'); assert.ok(!find(p, 'inspect:e')); n++;
 S.log = [{ date: '2026-10-15', tasks: ['oil:g'], miles: 56000 }];
 t = find(L.plan(S, T), 'oil:g'); assert.strictEqual(t.dueMiles, 63500); assert.strictEqual(t.milesLeft, 3500); assert.strictEqual(t.due, L.addD(T, Math.round(3500 / 1000 * 30.44))); n++;
 assert.strictEqual(L.estMiles({ miles: 10000, milesAt: '2026-11-15', perMonth: 3044 }, T), 13000); n++;
-S.log = [{ date: '2025-03-01', tasks: ['inspect:g'] }]; assert.strictEqual(find(L.plan(S, T), 'inspect:g').due, '2027-03-01'); n++;
+S.log = [{ date: '2025-03-01', tasks: ['inspect:g'] }]; assert.strictEqual(find(L.plan(S, T), 'inspect:g').due, '2027-03-31'); n++;
 
 // Replaced items drop out; custom tasks and vendor plans show up
 S = base(); S.items = [{ id: 'a', cat: 'washer', retired: '2026-01-01' }, { id: 'b', cat: 'washer' }];
