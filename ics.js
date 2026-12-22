@@ -47,8 +47,10 @@
   // Summary text for the week ahead (also used in the app).
   function digest(tasks, appts, today, nameOf) {
     const end = addD(today, 7);
-    const over = tasks.filter((t) => t.status === 'overdue');
-    const week = tasks.filter((t) => t.status !== 'off' && t.status !== 'new' && t.status !== 'overdue' && t.due <= end);
+    // Judged against "today", so a summary written for a later week also lists what would be late by then.
+    const live = tasks.filter((t) => t.status !== 'off' && t.status !== 'new');
+    const over = live.filter((t) => t.due < today);
+    const week = live.filter((t) => t.due >= today && t.due <= end);
     const ap = (appts || []).filter((a) => !a.done && a.date >= today && a.date <= end);
     const lines = [];
     if (over.length) { lines.push('Overdue (' + over.length + '):'); over.slice(0, 12).forEach((t) => lines.push('- ' + t.title + (t.target !== 'house' ? ' (' + t.targetName + ')' : ''))); }
@@ -64,12 +66,23 @@
     const horizon = addD(today, 400);
     tasks.filter((t) => t.status !== 'off' && t.status !== 'new' && t.due <= horizon).forEach((t) => body.push(...taskEvent(t, t.due < today ? today : t.due, remindAt)));
     (appts || []).filter((a) => !a.done && a.date && a.date >= addD(today, -1)).forEach((a) => body.push(...apptEvent(a, nameOf ? nameOf(a) : '', remindAt)));
+    // Overdue tasks ring again each week for a month, as one event, even if the app is not opened.
+    const late = o.nudge === false ? [] : tasks.filter((t) => t.status === 'overdue');
+    if (late.length) for (let w = 1; w <= 4; w++) {
+      const d = addD(today, 7 * w), title = late.length === 1 ? 'Still overdue: ' + late[0].title : late.length + ' House Care jobs are still overdue';
+      body.push('BEGIN:VEVENT', 'UID:late-' + w + '@house-care', 'DTSTAMP:' + stamp(), 'SUMMARY:' + txt(title), 'DTSTART;VALUE=DATE:' + d.replace(/-/g, ''), 'DTEND;VALUE=DATE:' + addD(d, 1).replace(/-/g, ''), 'TRANSP:TRANSPARENT',
+        'DESCRIPTION:' + txt(late.slice(0, 20).map((t) => '- ' + t.title + (t.target !== 'house' ? ' (' + t.targetName + ')' : '')).join('\n') + '\nMark them done, or skip them, in House Care.'), ...alarm(title, 'PT' + toMin(remindAt) + 'M'), 'END:VEVENT');
+    }
     if (digestDay != null && digestDay >= 0 && digestAt) {
-      let d = today; let i = 0; while (pd(d).getDay() !== +digestDay && i < 7) { d = addD(d, 1); i++; }
+      let first = today; let i = 0; while (pd(first).getDay() !== +digestDay && i < 7) { first = addD(first, 1); i++; }
+      // Eight weeks ahead, so the summary keeps coming when the app has not been opened for a while.
+      for (let w = 0; w < 8; w++) {
+      const d = addD(first, 7 * w);
       const t0 = d.replace(/-/g, '') + 'T' + digestAt.replace(':', '') + '00';
       body.push('BEGIN:VEVENT', 'UID:digest-' + d.replace(/-/g, '') + '@house-care', 'DTSTAMP:' + stamp(), 'SUMMARY:House Care: week ahead',
         'DTSTART;TZID=America/New_York:' + t0, 'DTEND;TZID=America/New_York:' + d.replace(/-/g, '') + 'T' + plusMin(digestAt, 15).replace(':', '') + '00', 'TRANSP:TRANSPARENT',
         'DESCRIPTION:' + txt(digest(tasks, appts, d, nameOf)), ...alarm('House Care: week ahead', '-PT0M'), 'END:VEVENT');
+      }
     }
     return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//House Care//EN', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH', 'X-WR-CALNAME:House Care', 'X-WR-TIMEZONE:America/New_York', 'REFRESH-INTERVAL;VALUE=DURATION:PT6H', 'X-PUBLISHED-TTL:PT6H', ...VTZ, ...body, 'END:VCALENDAR'].map(fold).join('\r\n') + '\r\n';
   }

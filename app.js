@@ -1,5 +1,5 @@
 {
-const APP_VERSION='2026-12-20 (v4)';
+const APP_VERSION='2026-12-22 (v5)';
 const TZ='America/New_York';
 const L=HCLib,V=HCVoice,AI=HCAI,IC=HCIcs,SC=HCScan;
 const TABS=[['home','Home'],['plan','Plan'],['house','House'],['cars','Cars'],['log','Log'],['vendors','Vendors'],['costs','Costs'],['settings','Settings']];
@@ -29,14 +29,14 @@ const s_=(v,n)=>String(v??'').slice(0,n||200);
 const id_=v=>String(v??'').replace(/[^A-Za-z0-9_-]/g,'').slice(0,20);
 function norm(x){
   const o=Object.assign(BLANK(),x&&typeof x==='object'?x:{});
-  o.profile=o.profile&&typeof o.profile==='object'&&!Array.isArray(o.profile)?Object.fromEntries(Object.entries(o.profile).filter(([k])=>/^[a-zA-Z_]{1,20}$/.test(k)).map(([k,v])=>[k,typeof v==='boolean'?v:s_(v,80)])):{setup:false};if(o.profile.photo)o.profile.photo=id_(o.profile.photo);
+  o.profile=o.profile&&typeof o.profile==='object'&&!Array.isArray(o.profile)?Object.fromEntries(Object.entries(o.profile).filter(([k])=>/^[a-zA-Z_]{1,20}$/.test(k)).map(([k,v])=>[k,typeof v==='boolean'?v:s_(v,80)])):{setup:false};if(o.profile.photo)o.profile.photo=id_(o.profile.photo);if(o.profile.setup&&!D.test(o.profile.since||''))o.profile.since=todayS();
   o.items=arr(o.items).map(i=>({id:id_(i.id)||uid(),cat:own(L.CATS,i.cat)?i.cat:'other',name:s_(i.name,60),brand:s_(i.brand,40),model:s_(i.model,40),serial:s_(i.serial,40),installed:s_(i.installed,10),warranty:D.test(i.warranty||'')?i.warranty:'',location:s_(i.location,40),size:s_(i.size,30),notes:s_(i.notes,500),manual:/^https?:\/\//.test(i.manual||'')?s_(i.manual,300):'',photo:id_(i.photo),retired:D.test(i.retired||'')?i.retired:''}));
   o.cars=arr(o.cars).map(c=>({id:id_(c.id)||uid(),name:s_(c.name,40),make:s_(c.make,30),model:s_(c.model,30),year:s_(c.year,4),fuel:['gas','hybrid','ev'].includes(c.fuel)?c.fuel:'gas',miles:Math.max(0,Math.round(num(c.miles))),milesAt:D.test(c.milesAt||'')?c.milesAt:'',perMonth:Math.max(0,Math.round(num(c.perMonth))),inspDue:s_(c.inspDue,10),regDue:s_(c.regDue,10),winterTires:!!c.winterTires,notes:s_(c.notes,300)}));
   o.log=arr(o.log).filter(l=>D.test(l.date||'')).map(l=>({id:id_(l.id)||uid(),date:l.date,title:s_(l.title,120),targetType:['house','item','car'].includes(l.targetType)?l.targetType:'house',targetId:id_(l.targetId),tasks:Array.isArray(l.tasks)?l.tasks.map(t=>String(t??'').replace(/[^A-Za-z0-9_:-]/g,'').slice(0,60)).slice(0,20):[],vendorId:id_(l.vendorId),parts:Math.max(0,num(l.parts)),labor:Math.max(0,num(l.labor)),cost:Math.max(0,num(l.cost)),miles:Math.max(0,Math.round(num(l.miles))),notes:s_(l.notes,1000),photo:id_(l.photo),fixId:id_(l.fixId)}));
   o.vendors=arr(o.vendors).map(v=>({id:id_(v.id)||uid(),name:s_(v.name,60),trade:own(TRADES,v.trade)?v.trade:'other',phone:s_(v.phone,30),email:s_(v.email,80),notes:s_(v.notes,500)}));
   o.appts=arr(o.appts).filter(a=>D.test(a.date||'')).map(a=>({id:id_(a.id)||uid(),date:a.date,time:T.test(a.time||'')?a.time:'',title:s_(a.title,100),vendorId:id_(a.vendorId),notes:s_(a.notes,500),done:!!a.done}));
   o.fixes=arr(o.fixes).map(f=>({id:id_(f.id)||uid(),title:s_(f.title,120),priority:['urgent','soon','later','normal'].includes(f.priority)?f.priority:'soon',status:['open','scheduled','done'].includes(f.status)?f.status:'open',targetType:['house','item','car'].includes(f.targetType)?f.targetType:'house',targetId:id_(f.targetId),vendorId:id_(f.vendorId),location:s_(f.location,60),notes:s_(f.notes,1000),created:D.test(f.created||'')?f.created:todayS(),done:D.test(f.done||'')?f.done:''}));
-  const tk={};if(o.tasks&&typeof o.tasks==='object')Object.entries(o.tasks).forEach(([k,v])=>{k=String(k).replace(/[^A-Za-z0-9_:-]/g,'');if(k&&v&&typeof v==='object'){const c={};if(v.off)c.off=true;if(Array.isArray(v.every)&&+v.every[0]>0&&['mo','y','w'].includes(v.every[1]))c.every=[+v.every[0],v.every[1]];['lastDone','snooze','firstDue','dueBy','dueFrom'].forEach(f=>{if(D.test(v[f]||''))c[f]=v[f]});if(v.mi!=null&&num(v.mi)>=0)c.mi=num(v.mi);if(num(v.dueMiles)>0)c.dueMiles=Math.round(num(v.dueMiles));if(v.note)c.note=s_(v.note,300);tk[k.slice(0,60)]=c}});o.tasks=tk;
+  const tk={};if(o.tasks&&typeof o.tasks==='object')Object.entries(o.tasks).forEach(([k,v])=>{k=String(k).replace(/[^A-Za-z0-9_:-]/g,'');if(k&&v&&typeof v==='object'){const c={};if(v.off)c.off=true;if(v.asked)c.asked=true;if(Array.isArray(v.every)&&+v.every[0]>0&&['mo','y','w'].includes(v.every[1]))c.every=[+v.every[0],v.every[1]];['lastDone','snooze','firstDue','dueBy','dueFrom','skipTo','skipAt'].forEach(f=>{if(D.test(v[f]||''))c[f]=v[f]});if(v.mi!=null&&num(v.mi)>=0)c.mi=num(v.mi);if(num(v.dueMiles)>0)c.dueMiles=Math.round(num(v.dueMiles));if(v.note)c.note=s_(v.note,300);tk[k.slice(0,60)]=c}});o.tasks=tk;
   o.custom=arr(o.custom).map(c=>({id:id_(c.id)||uid(),title:s_(c.title||'Task',100),area:s_(c.area||'Custom',30),target:id_(c.target||'house'),every:Array.isArray(c.every)&&+c.every[0]>0&&['mo','y','w'].includes(c.every[1])?[+c.every[0],c.every[1]]:[1,'y'],on:Array.isArray(c.on)?c.on.filter(x=>Array.isArray(x)&&x[0]>=1&&x[0]<=12).map(x=>[+x[0],+x[1]||1]).slice(0,4):null,mi:Math.max(0,num(c.mi)),who:s_(c.who||'DIY',40),how:s_(c.how,200),vendorId:id_(c.vendorId),once:!!c.once,atMiles:Math.max(0,Math.round(num(c.atMiles)))}));
   o.docs=arr(o.docs).map(d=>({id:id_(d.id)||uid(),title:s_(d.title||'Document',80),kind:own(SC.KINDS,d.kind)?d.kind:'other',date:D.test(d.date||'')?d.date:'',added:D.test(d.added||'')?d.added:todayS(),targetType:['house','item','car'].includes(d.targetType)?d.targetType:'house',targetId:id_(d.targetId),logId:id_(d.logId),files:Array.isArray(d.files)?d.files.map(id_).filter(Boolean).slice(0,30):[],notes:s_(d.notes,500)}));
   const st=o.settings&&typeof o.settings==='object'?o.settings:{};o.settings={remindAt:T.test(st.remindAt||'')?st.remindAt:'08:00',digestDay:[-1,0,1,2,3,4,5,6].includes(+st.digestDay)?+st.digestDay:0,digestAt:T.test(st.digestAt||'')?st.digestAt:'18:00'};
@@ -46,15 +46,17 @@ function norm(x){
 let saveTimer=null,dirty=false;
 function save(){dirty=true;S.rev++;clearTimeout(saveTimer);saveTimer=setTimeout(flushNow,400);feedSoon()}
 function flushNow(){if(saveTimer){clearTimeout(saveTimer);saveTimer=null}if(!dirty)return;try{localStorage.setItem(KEY,JSON.stringify(S));dirty=false}catch(e){toast('Could not save on this phone. Storage may be full.')}}
-addEventListener('pagehide',flushNow);document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')flushNow();else{checkUpdate();render()}});
+addEventListener('pagehide',flushNow);document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')flushNow();else{checkUpdate();render();feedStale()}});
 function loadLocal(){let r=null;try{r=localStorage.getItem(KEY)}catch(e){}
-  if(r){try{S=norm(JSON.parse(r))}catch(e){try{localStorage.setItem(KEY+'-damaged-'+Date.now(),r)}catch(x){}S=BLANK();loadErr='Your saved data could not be read, so it was set aside on this phone. Restore a backup in Settings.'}}}
+  if(r){try{const raw=JSON.parse(r);S=norm(raw);if(S.profile.since!==((raw&&raw.profile)||{}).since)dirty=true,flushNow()}catch(e){try{localStorage.setItem(KEY+'-damaged-'+Date.now(),r)}catch(x){}S=BLANK();loadErr='Your saved data could not be read, so it was set aside on this phone. Restore a backup in Settings.'}}}
 
 /* ---------- photos (IndexedDB, not in backups) ---------- */
 let idb=null;
 function pdb(){if(idb)return idb;idb=new Promise((ok,no)=>{try{const r=indexedDB.open('housecare',1);r.onupgradeneeded=()=>r.result.createObjectStore('photos');r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)}catch(e){no(e)}});return idb}
 async function putPhoto(blob){const id='p'+uid();const db=await pdb();await new Promise((ok,no)=>{const tx=db.transaction('photos','readwrite');tx.objectStore('photos').put(blob,id);tx.oncomplete=ok;tx.onerror=()=>no(tx.error)});return id}
 async function putPhotoAs(id,blob){const db=await pdb();await new Promise((ok,no)=>{const tx=db.transaction('photos','readwrite');tx.objectStore('photos').put(blob,id);tx.oncomplete=ok;tx.onerror=()=>no(tx.error)})}
+// Deletes a photo unless something else (a document, a log entry) still uses it. Call it after the state has changed.
+function dropPhoto(id){if(id&&!SC.fileIdsOf(S).includes(id))delPhoto(id)}
 async function getPhoto(id){if(!id)return null;try{const db=await pdb();return await new Promise(ok=>{const r=db.transaction('photos').objectStore('photos').get(id);r.onsuccess=()=>ok(r.result||null);r.onerror=()=>ok(null)})}catch(e){return null}}
 async function delPhoto(id){if(!id)return;try{const db=await pdb();db.transaction('photos','readwrite').objectStore('photos').delete(id)}catch(e){}}
 const urls={};
@@ -79,7 +81,7 @@ function costOf(l){return l.cost||(l.parts+l.labor)}
 function vendorName(id){const v=vendor(id);return v?v.name:''}
 const yearCost=y=>S.log.filter(l=>l.date.startsWith(y)).reduce((a,l)=>a+costOf(l),0);
 const gKey=()=>{try{return localStorage.getItem(KEYK)||''}catch(e){return ''}};
-function foundKey(){try{for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(k===KEYK)continue;const m=(localStorage.getItem(k)||'').match(/AIza[0-9A-Za-z_-]{35}/);if(m)return m[0]}}catch(e){}return ''}
+function foundKey(){try{for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(k===KEYK)continue;const m=(localStorage.getItem(k)||'').match(/AIza[0-9A-Za-z_-]{35}|\bAQ\.[0-9A-Za-z_-]{30,}/);if(m)return m[0]}}catch(e){}return ''}
 
 /* ---------- shell ---------- */
 function toast(t){const el=$('toast');el.textContent=t;el.hidden=false;clearTimeout(toast.t);toast.t=setTimeout(()=>{el.hidden=true;const m=$('dmsg');if(m)m.remove()},3200);
@@ -113,13 +115,13 @@ function list(arr,empty,opt){return arr.length?`<div class="list">${arr.map(t=>t
 /* ---------- HOME ---------- */
 function vHome(){
   const p=P(),t=todayS();
-  const over=p.filter(x=>x.status==='overdue'),soon=p.filter(x=>x.status==='soon'),nw=p.filter(x=>x.status==='new');
+  const over=p.filter(x=>x.status==='overdue'),soon=p.filter(x=>x.status==='soon'),nw=p.filter(needsHist);
   const ap=S.appts.filter(a=>!a.done&&a.date>=t).sort((a,b)=>(a.date+a.time)<(b.date+b.time)?-1:1).slice(0,6);
   const fx=S.fixes.filter(f=>f.status!=='done');
   const miles=S.cars.filter(c=>!c.milesAt||L.days(c.milesAt,t)>30);
   let h=`<div class="kpis"><div><b class="${over.length?'warnt':''}">${over.length}</b><span>Overdue</span></div><div><b>${soon.length}</b><span>Due in 30 days</span></div><div><b>${fx.length}</b><span>To fix</span></div><div><b>${money(yearCost(t.slice(0,4)))}</b><span>Spent in ${t.slice(0,4)}</span></div></div>`;
   h+=`<div class="row sect"><button class="btn pri" data-act="scan">Scan a document</button><span class="sub">Receipt, invoice, warranty, manual or service paper</span></div>`;
-  h+=`<div class="cols"><div>`;
+  h+=bakNote()+`<div class="cols"><div>`;
   if(nw.length)h+=`<div class="sect"><div class="note act"><b>${nw.length} tasks have no history yet.</b> Tell the app roughly when each was last done, so it can work out what's really due. <button class="btn sm pri" data-act="history">Fill in history</button></div></div>`;
   h+=`<div class="sect"><h2>Overdue</h2>${list(over,'Nothing overdue.')}</div>`;
   h+=`<div class="sect"><h2>Due in the next 30 days</h2>${list(soon,'Nothing due in the next 30 days.')}</div>`;
@@ -160,7 +162,7 @@ function dTask(k){const t=taskBy(k);if(!t)return;const ch=S.tasks[k]||{};
   openDlg(`<h2>${esc(t.title)}</h2><p class="sub">${esc(t.targetName)} · ${esc(t.area)} · ${esc(t.who)}${t.min?' · about '+(t.min>=60?Math.round(t.min/6)/10+' hr':t.min+' min'):''}${lo?' · '+lo:''}</p>
   ${t.how?`<p>${esc(t.how)}</p>`:''}
   <div class="facts"><div><span>How often</span><b>${t.once?'Once':esc(L.everyTxt(t.every))}${t.mi?' or '+t.mi.toLocaleString()+' miles':''}</b></div><div><span>Last done</span><b>${t.last?fmtD(t.last):'Not logged'}${t.lastMiles?' at '+t.lastMiles.toLocaleString()+' mi':''}</b></div><div><span>Next</span><b class="${t.status==='overdue'?'warnt':''}">${esc(dueTxt(t))}${t.status!=='new'&&t.status!=='off'?' ('+fmtD(t.due)+')':''}</b></div>${t.dueMiles?`<div><span>Or at</span><b>${t.dueMiles.toLocaleString()} mi (${t.milesLeft>0?t.milesLeft.toLocaleString()+' to go':'reached'})</b></div>`:''}</div>
-  <div class="row"><button class="btn pri" data-act="done" data-k="${esc(k)}">Mark done</button>${t.status!=='off'?`<button class="btn" data-act="snooze" data-k="${esc(k)}">Snooze</button>`:''}<button class="btn" data-act="ics1" data-k="${esc(k)}">Add to Calendar</button></div>
+  <div class="row"><button class="btn pri" data-act="done" data-k="${esc(k)}">Mark done</button>${t.status!=='off'?`<button class="btn" data-act="snooze" data-k="${esc(k)}">Snooze</button>${t.once||t.why==='anchor'?'':`<button class="btn" data-act="skip" data-k="${esc(k)}">Skip this time</button>`}`:''}<button class="btn" data-act="ics1" data-k="${esc(k)}">Add to Calendar</button></div>
   ${t.status!=='off'?helpBox(`data-k="${esc(k)}"`):''}
   <form class="sect" data-form="tset" data-k="${esc(k)}" style="margin-top:16px"><h3>Change it</h3>
   <div class="row"><label style="flex:1">Every<input name="n" type="number" min="1" max="120" value="${t.every[0]}"></label><label style="flex:1">&nbsp;<select name="u">${[['w','weeks'],['mo','months'],['y','years']].map(([v,n])=>`<option value="${v}" ${t.every[1]===v?'selected':''}>${n}</option>`).join('')}</select></label>${t.target==='car'?`<label style="flex:1">or miles<input name="mi" inputmode="numeric" value="${t.mi||''}" placeholder="none"></label>`:''}</div>
@@ -200,13 +202,16 @@ function guideHtml(g,at,attr){const d=g.diy,sum=a=>a.reduce((x,y)=>x+y.cost,0),p
     ${d.safety?`<p class="warnt">${esc(d.safety)}</p>`:''}</details>`:(!d.ok?'<p class="sub">Best left to a pro.</p>':'')}
   ${g.callPro?`<p><b>Call a pro if:</b> ${esc(g.callPro)}</p>`:''}
   ${srcHtml(g.sources)}${g.suggest?`<iframe class="gsugg" sandbox="allow-popups allow-popups-to-escape-sandbox" title="Google search suggestions" srcdoc="${esc('<base target="_blank">'+g.suggest)}"></iframe>`:''}
-  <p class="sub">Estimates from a web search on ${fmtD(at)}. Prices vary; get a quote. <button class="linkbtn" data-act="hguide" data-fresh="1" ${attr}>Refresh</button></p></div>`}
+  <p class="sub">${g.sources.length?'Estimates from a web search on '+fmtD(at):'Rough estimates from what Gemini knows, without a web search, on '+fmtD(at)}. Prices vary; get a quote. <button class="linkbtn" data-act="hguide" data-fresh="1" ${attr}>Refresh</button></p></div>`}
 function prosHtml(r,at,attr){if(!r.pros.length)return `<div class="hres"><p>Could not find a good match close enough.</p>${r.note?`<p class="sub">${esc(r.note)}</p>`:''}<p class="sub"><button class="linkbtn" data-act="hpros" data-fresh="1" ${attr}>Try again</button></p></div>`;
   return `<div class="hres"><div class="list">${r.pros.map((p,i)=>`<div class="card pro"><div class="spread"><b><a href="${esc(p.url)}" target="_blank" rel="noopener">${esc(p.name)}</a></b>${p.rating?`<span class="price">★ ${p.rating}${p.reviews?` <span class="sub">(${p.reviews.toLocaleString()})</span>`:''}</span>`:''}</div>
     <p class="sub">${[p.town||p.address,p.drive?'about '+p.drive+' min away':''].filter(Boolean).map(esc).join(' · ')}</p>${p.why?`<p class="sub">${esc(p.why)}</p>`:''}
     <div class="row">${p.phone?`<a class="btn sm" href="tel:${esc(p.phone.replace(/[^\d+]/g,''))}">Call</a>`:''}<a class="btn sm" href="${esc(p.url)}" target="_blank" rel="noopener">Map</a><button class="btn sm" data-act="hsave" data-i="${i}">Save to Vendors</button></div></div>`).join('')}</div>
   ${r.note?`<p class="sub">${esc(r.note)}</p>`:''}<p class="sub">Source: <span translate="no">Google Maps</span>. Ratings and hours change; check before you book. Picked on ${fmtD(at)}. <button class="linkbtn" data-act="hpros" data-fresh="1" ${attr}>Refresh</button></p>${srcHtml(r.sources)}</div>`}
 function tradeOf(s){s=String(s||'').toLowerCase();const m=[[/plumb|drain|sewer|water heater|faucet|toilet/,'plumber'],[/hvac|furnace|boiler|duct|air condition|\bac\b|heat pump|heating/,'hvac'],[/pest|termite|exterminat|rodent/,'pest'],[/lawn|garden|landscap|sprinkler|irrigation|mow/,'lawn'],[/electric|wiring|outlet|panel|generator/,'electrician'],[/roof/,'roofer'],[/gutter/,'gutters'],[/tree|arborist/,'tree'],[/chimney|fireplace/,'chimney'],[/clean|maid|window wash|power wash|pressure wash/,'cleaner'],[/mov(er|ing)/,'movers'],[/appliance|washer|dryer|fridge|refrigerator|dishwasher|oven|range/,'appliance'],[/car|auto|tire|oil change|brake|mechanic|tesla|honda|dealer/,'car'],[/handyman/,'handyman']];for(const [r,t] of m)if(r.test(s))return t;return 'handyman'}
+const NOLK='housecare-nolookup';
+function noLookup(){try{return localStorage.getItem(NOLK)===todayS()}catch(e){return false}}
+function setNoLookup(on){try{on?localStorage.setItem(NOLK,todayS()):localStorage.removeItem(NOLK)}catch(e){}}
 async function helpRun(b,which){const src=helpSrc(b),out=$('hout');if(!src||!out)return;
   const attr=src.task?`data-k="${esc(src.task.key)}"`:`data-id="${esc(src.fix.id)}"`,cid=which+'|'+src.id,ctx=helpCtx(src),fresh=!!b.dataset.fresh;
   const hit=!fresh&&hget(cid);
@@ -214,10 +219,17 @@ async function helpRun(b,which){const src=helpSrc(b),out=$('hout');if(!src||!out
   if(which==='p'&&hit){helpNow={r:hit.data,src};out.innerHTML=prosHtml(hit.data,hit.at,attr);return out.scrollIntoView({block:'start',behavior:'smooth'})}
   if(!gKey()){const q=encodeURIComponent(((hget('g|'+src.id)||{}).data||{}).business||ctx.title)+'+near+'+encodeURIComponent(ctx.zip);
     out.innerHTML=`<div class="hres"><p>${which==='g'?'Step-by-step help and local prices need your free Gemini key.':'Picking the top 2 pros needs your free Gemini key.'} Add it in Settings, under Gemini.</p>${which==='p'?`<p><a class="btn sm" href="https://www.google.com/maps/search/${q}" target="_blank" rel="noopener">Search Google Maps instead</a></p>`:''}<p><button class="btn sm" data-tab="settings">Open Settings</button></p></div>`;return}
+  const mapsQ=()=>'https://www.google.com/maps/search/'+encodeURIComponent((((hget('g|'+src.id)||{}).data||{}).business||TRADES[tradeOf(ctx.title+' '+ctx.thing)]||ctx.title)+' near '+ctx.zip);
   document.querySelectorAll('[data-act=hguide],[data-act=hpros]').forEach(x=>x.disabled=true);
   out.innerHTML=`<p class="sub busy">${which==='g'?'Looking up how it is done and local prices...':'Finding pros who serve '+esc(ctx.zip)+'...'}</p>`;
-  try{if(which==='g'){const r=await AI.askGrounded(AI.guideBody(ctx),gKey(),localStorage);const g=AI.toGuide(r.text,r.meta);if(!g)throw new Error('Gemini did not send a usable answer. Try again.');hput(cid,g);if($('hout'))$('hout').innerHTML=guideHtml(g,todayS(),attr)}
-    else{const g=(hget('g|'+src.id)||{}).data;ctx.business=g&&g.business||'';const r=await AI.askGrounded(AI.prosBody(ctx),gKey(),localStorage);const p=AI.toPros(r.text,r.meta,ctx.zip);hput(cid,p);helpNow={r:p,src};if($('hout'))$('hout').innerHTML=prosHtml(p,todayS(),attr)}}
+  try{if(which==='g'){let g=null;
+      if(fresh||!noLookup()){try{const r=await AI.askGrounded(AI.guideBody(ctx),gKey(),localStorage);g=AI.toGuide(r.text,r.meta);setNoLookup(false)}catch(e){if(!AI.lookupOnly(e))throw e;setNoLookup(true)}}
+      // This key's plan has no web lookups: the same help from what Gemini knows, marked as such.
+      if(!g)g=AI.toGuide(await AI.ask(AI.guideBody(ctx,true),gKey(),localStorage),{});if(!g)throw new Error('Gemini did not send a usable answer. Try again.');hput(cid,g);if($('hout'))$('hout').innerHTML=guideHtml(g,todayS(),attr)}
+    else{const g=(hget('g|'+src.id)||{}).data;ctx.business=g&&g.business||'';let r=null;try{r=await AI.askGrounded(AI.prosBody(ctx),gKey(),localStorage)}catch(e){if(!AI.lookupOnly(e))throw e}
+      // Never show businesses that did not come from Google Maps.
+      if(!r||!AI.fromMaps(r.meta)){if($('hout'))$('hout').innerHTML=`<div class="hres"><p>Gemini could not look up businesses on Google Maps with your key. Live lookups may need a paid Gemini plan.</p><p><a class="btn sm" href="${esc(mapsQ())}" target="_blank" rel="noopener">Search Google Maps near ${esc(ctx.zip)}</a></p></div>`;}
+      else{const p=AI.toPros(r.text,r.meta,ctx.zip);hput(cid,p);helpNow={r:p,src};if($('hout'))$('hout').innerHTML=prosHtml(p,todayS(),attr)}}}
   catch(e){if($('hout'))$('hout').innerHTML=`<p class="warnt">${esc(e.message)}</p>`}
   document.querySelectorAll('[data-act=hguide],[data-act=hpros]').forEach(x=>x.disabled=false)}
 function helpSave(i){const h=helpNow;if(!h)return;const p=h.r.pros[+i];if(!p)return;
@@ -277,11 +289,12 @@ function dAppt(a,isNew){openDlg(`<h2>${isNew?'New appointment':'Appointment'}</h
   <div class="row"><button class="btn pri">Save</button>${!isNew?`<button class="btn" type="button" data-act="appdone" data-id="${esc(a.id)}">It happened: log it</button><button class="btn" type="button" data-act="ics2" data-id="${esc(a.id)}">Add to Calendar</button><button class="btn bad" type="button" data-act="appdel" data-id="${esc(a.id)}">Delete</button>`:''}<button class="btn" type="button" data-act="close">Cancel</button></div></form>`)}
 
 /* ---------- history helper ---------- */
-function dHistory(){const nw=P().filter(t=>t.status==='new');if(!nw.length){closeDlg();return toast('All tasks have a date now')}
-  openDlg(`<h2>When was each last done?</h2><p class="sub">Rough is fine. "Don't know" puts it on the plan two weeks from now. You can also do this later from the Plan tab.</p>
-  <div class="list">${nw.map(t=>`<div class="hrow"><div><b>${esc(t.title)}</b><div class="sub">${esc(t.targetName)} · ${esc(L.everyTxt(t.every))}</div></div><div class="row"><select data-act="hq" data-k="${esc(t.key)}" aria-label="Last done"><option value="">Pick...</option><option value="0">This month</option><option value="2">2 months ago</option><option value="6">6 months ago</option><option value="12">About a year ago</option><option value="24">2+ years ago</option><option value="x">Don't know</option><option value="off">Not needed</option></select></div></div>`).join('')}</div>
+const needsHist=t=>t.status==='new'||!!t.ask;
+function dHistory(){const nw=P().filter(needsHist);if(!nw.length){closeDlg();return toast('All tasks have a date now')}
+  openDlg(`<h2>When was each last done?</h2><p class="sub">Rough is fine. "Don't know" puts it on the plan two weeks from now, or in its next season when that suits it better. You can also do this later from the Plan tab.</p>
+  <div class="list">${nw.map(t=>`<div class="hrow"><div><b>${esc(t.title)}</b><div class="sub">${esc(t.targetName)} · ${esc(L.everyTxt(t.every))}${t.on?' · best in '+t.on.map(([m])=>pd('2026-'+pad2(m)+'-01').toLocaleDateString('en-US',{month:'long'})).join(' and '):''}</div></div><div class="row"><select data-act="hq" data-k="${esc(t.key)}" aria-label="Last done"><option value="">Pick...</option><option value="0">This month</option><option value="2">2 months ago</option><option value="6">6 months ago</option><option value="12">About a year ago</option><option value="24">2+ years ago</option><option value="x">Don't know</option><option value="off">Not needed</option></select></div></div>`).join('')}</div>
   <div class="row end"><button class="btn pri" data-act="close">Done</button></div>`)}
-function histPick(k,v){const c=chg(k),t=todayS();if(v==='off'){c.off=true}else if(v==='x'){c.firstDue=L.addD(t,14)}else if(v!==''){c.lastDone=L.addM(t,-(+v));delete c.firstDue}save()}
+function histPick(k,v){const c=chg(k),t=todayS(),tt=taskBy(k);delete c.off;if(v==='off'){c.off=true}else if(v==='x'){delete c.lastDone;c.asked=true;if(tt&&tt.on&&!L.stillInSeason(tt,t))c.firstDue=L.nextOn(tt.on,t);else c.firstDue=L.addD(t,14)}else if(v!==''){c.lastDone=L.addM(t,-(+v));delete c.firstDue}save()}
 
 /* ---------- SETUP ---------- */
 const SQ=[
@@ -327,7 +340,7 @@ function vSetup(){
   if(setupStep===0&&!S.profile.setup)h+=`<p class="sub">Moving from another phone? <button class="linkbtn" data-tab="settings">Restore a backup</button></p>`;
   return h+`</div>`;
 }
-function carFields(c,i){return `<fieldset class="carf" data-i="${i}"><legend>Car ${i+1}</legend><div class="grid">
+function carFields(c,i){return `<fieldset class="carf" data-i="${i}"><legend>Car ${i+1}${c.name?': '+esc(c.name):''}</legend><div class="grid">
   <label>Make<input name="make${i}" value="${esc(c.make||'')}" placeholder="Honda"></label><label>Model<input name="model${i}" value="${esc(c.model||'')}" placeholder="Accord"></label><label>Year<input name="year${i}" inputmode="numeric" value="${esc(c.year||'')}"></label>
   <label>Runs on<select name="fuel${i}">${[['gas','Gas'],['hybrid','Hybrid'],['ev','Electric']].map(([v,n])=>`<option value="${v}" ${c.fuel===v?'selected':''}>${n}</option>`).join('')}</select></label>
   <label>Miles now<input name="miles${i}" inputmode="numeric" value="${c.miles||''}"></label><label>Miles a month<input name="per${i}" inputmode="numeric" value="${c.perMonth||''}" placeholder="1000"></label>
@@ -338,16 +351,17 @@ function readSetup(f){const fd=new FormData(f),q=SQ[setupStep],d=setupDraft;
   q.f.forEach(([k,,ty])=>{d[k]=ty==='ck'?!!fd.get(k):String(fd.get(k)??'').trim()})}
 function finishSetup(){const d=setupDraft,t=todayS(),first=!S.profile.setup;
   const prof={};SQ.forEach(q=>(q.f||[]).forEach(([k,,ty])=>{if(ty!=='ck')prof[k]=d[k]||''}));prof.setup=true;
+  const before=Object.assign({},S.profile);S.items.forEach(i=>{if(!i.retired)before['ap_'+i.cat]=true});
   S.profile=Object.assign({},S.profile,prof);
   const have=new Set(S.items.filter(i=>!i.retired).map(i=>i.cat));
-  // On an edit, things the owner no longer has are marked replaced (history stays), and only kinds the setup asks about.
-  if(!first){const want=new Set(SETUP_ITEMS(d).map(x=>x[0]));const asked=['furnace','boiler','heatpump','ac','minisplit','waterheater','tankless','sump','softener','waterfilter','humidifier','dehumidifier','generator','garagedoor','washer','dryer','fridge','dishwasher','range','hood','disposal'];
-    S.items.forEach(i=>{if(!i.retired&&asked.includes(i.cat)&&!want.has(i.cat)){i.retired=t;have.delete(i.cat)}})}
+  // On an edit, only things whose answer changed from yes to no are marked replaced (history stays). Anything added by hand stays.
+  if(!first){const want=new Set(SETUP_ITEMS(d).map(x=>x[0])),had=new Set(SETUP_ITEMS(before).map(x=>x[0]));
+    S.items.forEach(i=>{if(!i.retired&&had.has(i.cat)&&!want.has(i.cat)){i.retired=t;have.delete(i.cat)}})}
   SETUP_ITEMS(d).forEach(([c,n])=>{if(!have.has(c)){S.items.push({id:uid(),cat:c,name:n,brand:'',model:'',serial:'',installed:'',warranty:'',location:'',size:'',notes:'',manual:'',photo:'',retired:''});have.add(c)}});
-  const keep=new Set();(d.cars||[]).filter(c=>c.make||c.model).forEach(c=>{const ex=c.id&&car(c.id);const o={id:ex?c.id:uid(),name:c.name||[c.make,c.model].filter(Boolean).join(' '),make:c.make,model:c.model,year:c.year,fuel:c.fuel,miles:c.miles,milesAt:c.miles?(ex&&ex.miles===c.miles?ex.milesAt:t):'',perMonth:c.perMonth,inspDue:c.inspDue,regDue:c.regDue,winterTires:c.winterTires,notes:ex?ex.notes:''};keep.add(o.id);if(ex)Object.assign(ex,o);else S.cars.push(o)});
+  const keep=new Set();(d.cars||[]).filter(c=>c.make||c.model||c.name||c.id).forEach(c=>{const ex=c.id&&car(c.id);const o={id:ex?c.id:uid(),name:c.name||[c.make,c.model].filter(Boolean).join(' '),make:c.make,model:c.model,year:c.year,fuel:c.fuel,miles:c.miles,milesAt:c.miles?(ex&&ex.miles===c.miles?ex.milesAt:t):'',perMonth:c.perMonth,inspDue:c.inspDue,regDue:c.regDue,winterTires:c.winterTires,notes:ex?ex.notes:''};keep.add(o.id);if(ex)Object.assign(ex,o);else S.cars.push(o)});
   S.cars=S.cars.filter(c=>keep.has(c.id));
   S=norm(S);save();setupDraft=null;setupStep=0;editing=false;if(first)tab='home';render();
-  if(first)setTimeout(()=>{toast('Your plan is ready');if(P().some(x=>x.status==='new'))dHistory()},300)}
+  if(first)setTimeout(()=>{toast('Your plan is ready');if(P().some(needsHist))dHistory()},300)}
 
 /* ---------- HOUSE ---------- */
 function vHouse(){const p=S.profile,its=S.items.filter(i=>!i.retired),old=S.items.filter(i=>i.retired);
@@ -503,7 +517,7 @@ async function scanSave(f){const rv=scan.rv,sc=rv.sc,fd=rvRead(f),t=todayS();let
     const miles=tg.type==='car'?Math.round(num(rv.miles)):0;done=rv.tasks||[];
     const l={id:uid(),date:rv.date,title:rv.title,targetType:tg.type,targetId:tg.id,tasks:done,vendorId:vid,parts,labor,cost,miles,notes:[sc.summary,sc.work.length>1?'Work: '+sc.work.join('; '):''].filter(Boolean).join('\n').slice(0,1000),photo:imgIds[0]||'',fixId:''};S.log.push(l);logId=l.id;
     if(miles){const c=car(tg.id);if(c&&rv.date>=(c.milesAt||'')&&miles>=c.miles){c.miles=miles;c.milesAt=rv.date}}
-    done.forEach(k=>{const c=S.tasks[k];if(c){delete c.snooze;delete c.firstDue}})}
+    done.forEach(k=>{const c=S.tasks[k];if(c){delete c.snooze;delete c.firstDue;delete c.skipTo;delete c.skipAt}})}
   if(war&&it){it.warranty=war.end;if(!it.installed&&war.bought)it.installed=war.bought;
     if(fd.get('warrem')){const cu={id:uid(),title:'Warranty ends '+fmtD(war.end)+': check '+itemName(it),area:'Custom',target:it.id,every:[1,'y'],on:null,mi:0,who:'DIY',how:war.covers?'Covers: '+war.covers:'',vendorId:'',once:true,atMiles:0};S.custom.push(cu);S.tasks['c:'+cu.id]={firstDue:L.addD(war.end,-30)}}}
   const picks=new Set(fd.getAll('nx').map(Number));let nn=0;const tgt=tg.type==='house'?'house':tg.id;
@@ -534,10 +548,16 @@ function docDel(id){const d=S.docs.find(x=>x.id===id);if(!d||!confirm('Delete th
 
 /* ---------- backup with photos and documents ---------- */
 const blobUrl=b=>new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok(String(r.result));r.onerror=()=>no(r.error);r.readAsDataURL(b)});
+const BAKK='housecare-backup';
+function bakInfo(){try{return JSON.parse(localStorage.getItem(BAKK)||'{}')||{}}catch(e){return {}}}
+function setBak(o){try{localStorage.setItem(BAKK,JSON.stringify(Object.assign(bakInfo(),o)))}catch(e){}}
+function backupDue(){const b=bakInfo(),t=todayS();if(b.later&&b.later>t)return false;if(!S.log.length&&!S.docs.length&&!S.vendors.length&&!S.items.some(i=>i.brand||i.model||i.photo))return false;return !D.test(b.at||'')||L.days(b.at,t)>=30}
+function bakNote(){if(!backupDue())return '';const at=bakInfo().at;return `<div class="sect"><div class="note act"><b>${D.test(at||'')?'Your last backup was '+fmtD(at)+'.':'No backup yet.'}</b> Everything is on this phone only. Save a file to iCloud Drive in case the phone is lost.<div class="row"><button class="btn sm pri" data-act="backup">Save backup</button><button class="btn sm" data-act="baklater">Remind me in a week</button></div></div></div>`}
 async function backupNow(){toast('Making the backup...');flushNow();const parts=['{"app":"house-care","v":2,"at":'+JSON.stringify(new Date().toISOString())+',"data":'+JSON.stringify(S)+',"files":{'];let n=0,miss=0;
   for(const id of SC.fileIdsOf(S)){const b=await getPhoto(id);if(!b){miss++;continue}parts.push((n?',':'')+JSON.stringify(id)+':'+JSON.stringify(await blobUrl(b)));n++}
   parts.push('}}');const blob=new Blob(parts,{type:'application/json'});
   try{const u=URL.createObjectURL(blob);const a=document.createElement('a');a.href=u;a.download='house-care-backup-'+todayS()+'.json';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),120000)}catch(e){return toast('Could not save the file')}
+  setBak({at:todayS(),later:''});render();
   toast('Backup ready: your data'+(n?' and '+n+(n===1?' photo or document':' photos and documents'):'')+', '+(blob.size>1e6?Math.round(blob.size/1e5)/10+' MB':Math.max(1,Math.round(blob.size/1e3))+' KB')+'. Save it to Files or iCloud Drive.')}
 async function restoreFiles(files){let n=0;if(!files||typeof files!=='object')return 0;
   for(const [k,v] of Object.entries(files)){const id=id_(k);const p=SC.dataUrlParts(v);if(!id||!p)continue;try{const bin=atob(p.b64);const u=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);await putPhotoAs(id,new Blob([u],{type:p.mime}));n++}catch(e){}}
@@ -554,7 +574,7 @@ function vCars(){const t=todayS();
     ${c.fuel==='ev'&&/^0[78]/.test(S.profile.zip||'')?'<p class="sub">Electric cars are exempt from New Jersey inspection.</p>':''}
     <div class="row"><button class="btn sm" data-act="scan" data-type="car" data-id="${esc(c.id)}">Scan a service paper</button>${docsFor('car',c.id).length?`<span class="sub">${docsFor('car',c.id).length} documents. Tap Edit to see them.</span>`:''}</div>
     <h4>Coming up</h4>${list(up.length?up:ts.filter(x=>x.status!=='new').slice(0,3),'Nothing soon.')}
-    ${ts.some(x=>x.status==='new')?`<p class="sub">${ts.filter(x=>x.status==='new').length} tasks have no history. <button class="linkbtn" data-act="history">Fill in history</button></p>`:''}
+    ${ts.some(needsHist)?`<p class="sub">${ts.filter(needsHist).length} tasks have no history. <button class="linkbtn" data-act="history">Fill in history</button></p>`:''}
     <p class="sub">Spent ${t.slice(0,4)}: ${money(S.log.filter(l=>l.targetType==='car'&&l.targetId===c.id&&l.date.startsWith(t.slice(0,4))).reduce((a,l)=>a+costOf(l),0))}</p></div>`}).join('')+`</div>`;
   return h}
 function dCar(c,isNew){openDlg(`<h2>${isNew?'Add a car':esc(carName(c))}</h2><form data-form="car" data-id="${esc(c.id||'')}" class="sect"><div class="grid">
@@ -618,12 +638,14 @@ function vSettings(){const k=gKey(),f=k?'':foundKey(),fi=feedInfo(),st=S.setting
   <form class="row" data-form="gkey"><input name="k" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Gemini API key" placeholder="${k?'Paste a new key to replace it':'Paste your Gemini API key'}" style="flex:1;min-width:200px"><button class="btn${k?'':' pri'}">Save key</button></form></div>
   </div><div>
   <div class="sect"><h2>Your home</h2><div class="row"><button class="btn" data-act="editprofile">Edit home details</button></div></div>
-  <div class="sect"><h2>Backup</h2><p class="sub">Everything is kept on this phone only. Save a backup file now and then (to Files or iCloud Drive). It holds your data, photos and documents, so it can be large.</p><div class="row"><button class="btn" data-act="backup">Save backup file</button><label class="btn" style="flex-direction:row">Restore from file<input type="file" id="restore" accept=".json,application/json" hidden></label></div></div>
+  <div class="sect"><h2>Backup</h2><p class="sub">Everything is kept on this phone only. Save a backup file now and then (to Files or iCloud Drive). It holds your data, photos and documents, so it can be large.</p><p class="sub">Last backup: <b>${D.test(bakInfo().at||'')?fmtD(bakInfo().at):'none recorded on this phone'}</b>. Home reminds you once a month.</p><div class="row"><button class="btn" data-act="backup">Save backup file</button><label class="btn" style="flex-direction:row">Restore from file<input type="file" id="restore" accept=".json,application/json" hidden></label></div></div>
   <div class="sect"><h2>Add to your iPhone</h2><p class="sub">In Safari, tap Share, then Add to Home Screen. House Care then opens like an app and works offline.</p></div>
   <div class="sect"><h2>Start over</h2><button class="btn bad" data-act="wipe">Erase everything on this phone</button></div></div></div>`}
 
 /* ---------- calendar feed ---------- */
 let feedTimer=null;
+// Coming back to the app refreshes a calendar that was last sent over 6 hours ago.
+function feedStale(){const fi=feedInfo();if(fi&&fi.gist&&Date.now()-(fi.at||0)>216e5)feedSoon()}
 function feedSoon(){const fi=feedInfo();if(!fi||!fi.gist)return;clearTimeout(feedTimer);feedTimer=setTimeout(pushFeedNow,4000)}
 function feedText(){return IC.feed({tasks:P(),appts:S.appts,today:todayS(),remindAt:S.settings.remindAt,digestDay:S.settings.digestDay,digestAt:S.settings.digestAt,nameOf:a=>vendorName(a.vendorId)})}
 async function pushFeedNow(){const fi=feedInfo()||{};let tok='';try{tok=localStorage.getItem(TOKK)||''}catch(e){}if(!tok)return;
@@ -677,7 +699,7 @@ document.addEventListener('change',async ev=>{const el=ev.target;
       if(st)st.textContent=r.brand||r.model?'Filled in from the label. Check it, then Save.':'Could not read much. Try a closer, sharper photo.'}catch(e){if(st)st.textContent=e.message}return}
   if(el.id==='restore'&&el.files[0]){try{const o=JSON.parse(await el.files[0].text());const d=o&&o.data;if(!o||o.app!=='house-care'||!d||typeof d!=='object'||Array.isArray(d)||!d.profile||typeof d.profile!=='object'||!['items','cars','log'].every(k=>d[k]==null||Array.isArray(d[k])))throw new Error('x');
     const nn=norm(d);if(!nn.profile.setup&&!nn.items.length&&!nn.log.length)throw new Error('x');
-    if(!confirm('Replace everything on this phone with this backup'+(/^\d{4}-\d{2}-\d{2}/.test(o.at||'')?' from '+o.at.slice(0,10):'')+'? It has '+nn.items.length+' items, '+nn.cars.length+' cars and '+nn.log.length+' log entries.')){el.value='';return}const keep=S;try{const nf=await restoreFiles(o.files);S=norm(o.data);render();save();toast('Backup restored'+(nf?' with '+nf+(nf===1?' photo or document':' photos and documents'):''))}catch(e){S=keep;render();toast('That backup could not be used')}}catch(e){toast('That is not a House Care backup file')}el.value='';return}
+    if(!confirm('Replace everything on this phone with this backup'+(/^\d{4}-\d{2}-\d{2}/.test(o.at||'')?' from '+o.at.slice(0,10):'')+'? It has '+nn.items.length+' items, '+nn.cars.length+' cars and '+nn.log.length+' log entries.')){el.value='';return}const keep=S;try{const nf=await restoreFiles(o.files);S=norm(o.data);if(/^\d{4}-\d{2}-\d{2}/.test(o.at||''))setBak({at:o.at.slice(0,10),later:''});render();save();toast('Backup restored'+(nf?' with '+nf+(nf===1?' photo or document':' photos and documents'):''))}catch(e){S=keep;render();toast('That backup could not be used')}}catch(e){toast('That is not a House Care backup file')}el.value='';return}
 });
 function prepReview(r,src,photo){const have=new Set(S.items.filter(i=>!i.retired).map(i=>i.cat));r.items.forEach(x=>x.dup=x.cat!=='other'&&have.has(x.cat));const lk=new Set(S.log.map(l=>l.date+'|'+l.title.toLowerCase()));r.history=r.history.filter(h=>!lk.has(h.date+'|'+h.title.toLowerCase()));r.source=src;r.photo=photo;docReview=r}
 document.addEventListener('submit',async ev=>{const f=ev.target,k=f.dataset.form;if(!k)return;ev.preventDefault();const fd=new FormData(f),t=todayS();
@@ -685,7 +707,7 @@ document.addEventListener('submit',async ev=>{const f=ev.target,k=f.dataset.form
   if(k==='entry'){const d=readEntry(f);if(!d.title)return toast('Say what was done');if(['parts','labor','cost','miles'].some(n=>f[n]&&String(f[n].value).trim()&&!/^\$?\s*[\d,]*\.?\d+$/.test(String(f[n].value).trim())))return toast('Amounts and miles need to be numbers');const ex=S.log.find(l=>l.id===f.dataset.id);
     if(ex){Object.assign(ex,d);if(draftPhoto)ex.photo=draftPhoto}else S.log.push(Object.assign({id:uid(),photo:draftPhoto||''},d));
     if(d.targetType==='car'&&d.miles){const c=car(d.targetId);if(c&&d.date>=(c.milesAt||'')&&d.miles>=c.miles){c.miles=d.miles;c.milesAt=d.date}}
-    d.tasks.forEach(k=>{const c=S.tasks[k];if(c){delete c.snooze;delete c.firstDue}});
+    d.tasks.forEach(k=>{const c=S.tasks[k];if(c){delete c.snooze;delete c.firstDue;delete c.skipTo;delete c.skipAt}});
     if(d.fixId){const fx=S.fixes.find(x=>x.id===d.fixId);if(fx){fx.status='done';fx.done=d.date}}
     const apid=String(new FormData(f).get('apptId')||'');if(apid){const ap=S.appts.find(x=>x.id===apid);if(ap)ap.done=true}
     S=norm(S);save();closeDlg();render();return toast(d.tasks.length?'Logged. The plan moved '+(d.tasks.length===1?'that task':'those '+d.tasks.length+' tasks')+' ahead.':'Logged')}
@@ -701,7 +723,7 @@ document.addEventListener('submit',async ev=>{const f=ev.target,k=f.dataset.form
     S=norm(S);save();closeDlg();render();return toast('Saved')}
   if(k==='appt'){const d={title:String(fd.get('title')).trim(),date:String(fd.get('date')),time:String(fd.get('time')||''),vendorId:String(fd.get('vendor')||'').replace('__new',''),notes:String(fd.get('notes')||'').trim()};if(!D.test(d.date))return toast('Pick a date');
     const ex=S.appts.find(x=>x.id===f.dataset.id);if(ex)Object.assign(ex,d);else S.appts.push(Object.assign({id:uid(),done:false},d));S=norm(S);save();closeDlg();render();return toast('Saved'+(feedInfo()?'. It will show in your calendar.':''))}
-  if(k==='item'){const d=readItem(f);let ex=S.items.find(x=>x.id===f.dataset.id);if(ex){if(ex.photo&&d.photo!==ex.photo)delPhoto(ex.photo);Object.assign(ex,d)}else{ex=Object.assign({id:uid(),retired:''},d);S.items.push(ex)}S=norm(S);save();render();toast('Saved');return dItem(S.items.find(x=>x.id===ex.id),false)}
+  if(k==='item'){const d=readItem(f);let ex=S.items.find(x=>x.id===f.dataset.id);if(ex){const op=ex.photo;Object.assign(ex,d);if(op!==ex.photo)dropPhoto(op)}else{ex=Object.assign({id:uid(),retired:''},d);S.items.push(ex)}S=norm(S);save();render();toast('Saved');return dItem(S.items.find(x=>x.id===ex.id),false)}
   if(k==='car'){const d={name:String(fd.get('name')||'').trim(),make:String(fd.get('make')||'').trim(),model:String(fd.get('model')||'').trim(),year:String(fd.get('year')||'').trim(),fuel:String(fd.get('fuel')),perMonth:Math.round(num(fd.get('per'))),inspDue:fd.get('insp')?fd.get('insp')+'-01':'',regDue:fd.get('reg')?fd.get('reg')+'-01':'',winterTires:!!fd.get('wt'),notes:String(fd.get('notes')||'').trim()};const m=Math.round(num(fd.get('miles')));
     let ex=car(f.dataset.id);if(ex){if(m&&m!==ex.miles){ex.miles=m;ex.milesAt=t}Object.assign(ex,d)}else S.cars.push(Object.assign({id:uid(),miles:m,milesAt:m?t:''},d));S=norm(S);save();closeDlg();render();return toast('Saved')}
   if(k==='miles'){const c=car(f.dataset.id),m=Math.round(num(fd.get('m')));if(!c||!m)return toast('Type the odometer miles');if(c.miles&&m<c.miles&&!confirm('That is lower than the last reading ('+c.miles.toLocaleString()+'). Save it anyway?'))return;
@@ -714,7 +736,7 @@ document.addEventListener('submit',async ev=>{const f=ev.target,k=f.dataset.form
     S.custom.push({id:uid(),title:String(fd.get('title')).trim(),area:'Custom',target:tg[0]==='house'?'house':tg[1],every:[n,String(fd.get('u'))],on:bm&&L.stepDue('2026-01-01',[n,String(fd.get('u'))])>='2026-12-01'?[[bm,1]]:null,mi:Math.round(num(fd.get('mi'))),who:String(fd.get('who')||'DIY'),how:String(fd.get('how')||'').trim(),vendorId:''});S=norm(S);save();closeDlg();render();return toast('Task added')}
   if(k==='say'){const tx=String(fd.get('t')||'').trim();if(rec){try{rec.stop()}catch(e){}}if(!tx)return toast('Say or type something first');return fromVoice(tx)}
   if(k==='rem'){S.settings.remindAt=String(fd.get('at')||'08:00');S.settings.digestDay=+fd.get('dd');S.settings.digestAt=String(fd.get('dt')||'18:00');S=norm(S);save();render();return toast('Saved')}
-  if(k==='gkey'){const v=String(fd.get('k')||'').trim();if(!AI.looksLikeKey(v))return toast('That does not look like a Gemini key. It starts with AIza.');try{localStorage.setItem(KEYK,v)}catch(e){}render();return toast('Gemini key saved')}
+  if(k==='gkey'){const v=String(fd.get('k')||'').trim();if(!AI.looksLikeKey(v))return toast('That does not look like a Gemini key. It starts with AIza or AQ.');try{localStorage.setItem(KEYK,v)}catch(e){}render();return toast('Gemini key saved')}
   if(k==='feed'){const v=String(fd.get('t')||'').trim();if(!IC.looksLikeToken(v))return toast('That does not look like a GitHub token. It starts with ghp_ or github_pat_.');try{localStorage.setItem(TOKK,v);localStorage.setItem(FEEDK,JSON.stringify({}))}catch(e){}toast('Making your calendar...');if(await pushFeedNow())toast('Calendar ready. Tap Subscribe in Calendar.');else{try{localStorage.removeItem(FEEDK)}catch(e){}}render();return}
 });
 document.addEventListener('click',async ev=>{const b=ev.target.closest('[data-tab],[data-act]');if(!b)return;
@@ -738,16 +760,17 @@ document.addEventListener('click',async ev=>{const b=ev.target.closest('[data-ta
   case 'done':{const tt=taskBy(k);if(!tt)return;const cu=S.custom.find(c=>'c:'+c.id===k);return dEntry({title:tt.title,date:t,targetType:tt.target,targetId:tt.targetId,tasks:[k],vendorId:cu?cu.vendorId:'',miles:tt.target==='car'?(L.estMiles(car(tt.targetId)||{},t)||''):''},true)}
   case 'snooze':return openDlg(`<h2>Snooze</h2><p class="sub">${esc(taskBy(k).title)}</p><div class="row">${[[7,'1 week'],[14,'2 weeks'],[30,'1 month'],[90,'3 months']].map(([d,n])=>`<button class="btn" data-act="snz" data-k="${esc(k)}" data-d="${d}">${n}</button>`).join('')}</div><div class="row end"><button class="btn" data-act="task" data-k="${esc(k)}">Back</button></div>`);
   case 'snz':{const tt=taskBy(k);chg(k).snooze=L.addD(tt.due>t?tt.due:t,+b.dataset.d);if(tt.status==='new')chg(k).firstDue=chg(k).snooze;save();closeDlg();render();return toast('Snoozed to '+fmtD(chg(k).snooze))}
+  case 'skip':{const tt=taskBy(k);if(!tt)return;const c=chg(k);c.skipTo=L.skipDate(tt,t);c.skipAt=t;delete c.snooze;save();closeDlg();render();return toast('Skipped. Next due '+fmtD(c.skipTo))}
   case 'toff':chg(k).off=true;save();closeDlg();render();return toast('Turned off. Find it at the bottom of the Plan.');
   case 'ton':delete chg(k).off;save();return dTask(k);
   case 'treset':{const c=chg(k);delete c.every;delete c.mi;save();return dTask(k)}
   case 'tdel':if(!confirm('Delete this task? Its history stays in the log.'))return;S.custom=S.custom.filter(c=>'c:'+c.id!==k);delete S.tasks[k];save();closeDlg();return render();
   case 'ics1':{const tt=taskBy(k);return dl('house-care-task.ics',IC.one(Object.assign({},tt,{due:tt.due<t?t:tt.due}),'task',S.settings.remindAt),'text/calendar')}
   case 'ics2':{const x=S.appts.find(y=>y.id===id);return dl('house-care-appointment.ics',IC.one(x,'appt',S.settings.remindAt,vendorName(x.vendorId)),'text/calendar')}
-  case 'ics90':{const end=L.addD(t,90);const ts=P().filter(x=>x.status!=='off'&&x.status!=='new'&&x.due<=end);return dl('house-care-next-90-days.ics',IC.feed({tasks:ts,appts:S.appts,today:t,remindAt:S.settings.remindAt,digestDay:-1,nameOf:x=>vendorName(x.vendorId)}).replace('X-WR-CALNAME:House Care\r\n',''),'text/calendar')}
+  case 'ics90':{const end=L.addD(t,90);const ts=P().filter(x=>x.status!=='off'&&x.status!=='new'&&x.due<=end);return dl('house-care-next-90-days.ics',IC.feed({tasks:ts,appts:S.appts,today:t,remindAt:S.settings.remindAt,digestDay:-1,nudge:false,nameOf:x=>vendorName(x.vendorId)}).replace('X-WR-CALNAME:House Care\r\n',''),'text/calendar')}
   case 'newentry':return dEntry({date:t},true);
   case 'entry':{const l=S.log.find(x=>x.id===id);return l&&dEntry(l,false)}
-  case 'edel':{const l=S.log.find(x=>x.id===id);if(!l||!confirm('Delete this log entry?'))return;if(l.photo)delPhoto(l.photo);S.log=S.log.filter(x=>x!==l);save();closeDlg();return render()}
+  case 'edel':{const l=S.log.find(x=>x.id===id);if(!l||!confirm('Delete this log entry?'))return;S.log=S.log.filter(x=>x!==l);dropPhoto(l.photo);save();closeDlg();return render()}
   case 'newfix':return dFix({priority:'soon',status:'open'},true);
   case 'fix':{const f=S.fixes.find(x=>x.id===id);return f&&dFix(f,false)}
   case 'fixdone':{const f=S.fixes.find(x=>x.id===id);return dEntry({title:'Fixed: '+f.title,date:t,targetType:f.targetType,targetId:f.targetId,vendorId:f.vendorId,fixId:f.id,tasks:[]},true)}
@@ -760,7 +783,7 @@ document.addEventListener('click',async ev=>{const b=ev.target.closest('[data-ta
   case 'item':{const i=item(id);return i&&dItem(i,false)}
   case 'replace':{const i=item(id);if(!confirm('Mark this '+itemName(i)+' as replaced today and add the new one? Its history stays.'))return;i.retired=t;const n={id:uid(),cat:i.cat,name:i.name,brand:'',model:'',serial:'',installed:t,warranty:'',location:i.location,size:i.size,notes:'',manual:'',photo:'',retired:''};S.items.push(n);
     Object.keys(S.tasks).filter(x=>x.endsWith(':'+i.id)).forEach(x=>{const c=S.tasks[x];if(c.every||c.off||c.note){S.tasks[x.replace(':'+i.id,':'+n.id)]={every:c.every,off:c.off,note:c.note}}});save();render();toast('Add the new one\'s details');return dItem(n,false)}
-  case 'idel':{const i=item(id);if(!confirm('Delete '+itemName(i)+'? Its log entries stay.'))return;if(i.photo)delPhoto(i.photo);S.docs.forEach(d=>{if(d.targetType==='item'&&d.targetId===id){d.targetType='house';d.targetId=''}});S.items=S.items.filter(x=>x.id!==id);save();closeDlg();return render()}
+  case 'idel':{const i=item(id);if(!confirm('Delete '+itemName(i)+'? Its log entries stay.'))return;S.docs.forEach(d=>{if(d.targetType==='item'&&d.targetId===id){d.targetType='house';d.targetId=''}});S.items=S.items.filter(x=>x.id!==id);dropPhoto(i.photo);save();closeDlg();return render()}
   case 'suggest':{const i=item(id);b.disabled=true;b.textContent='Asking Gemini...';try{const txt=await AI.ask(AI.suggestBody(i,{today:t,zip:S.profile.zip}),gKey(),localStorage);const s=AI.toSuggest(txt);if(!s.length){toast('No suggestions');return dItem(i,false)}
       openDlg(`<h2>Suggested for ${esc(itemName(i))}</h2><p class="sub">Tick the ones to add.</p>${s.map((x,j)=>`<label class="ck rv"><input type="checkbox" data-sg="${j}" checked> <span><b>${esc(x.title)}</b><br><span class="sub">${esc(L.everyTxt(x.every))} · ${esc(x.who)}${x.how?' · '+esc(x.how):''}</span></span></label>`).join('')}<div class="row"><button class="btn pri" data-act="sgadd" data-id="${esc(i.id)}">Add ticked</button><button class="btn" data-act="item" data-id="${esc(i.id)}">Back</button></div>`);sgList=s}catch(e){toast(e.message);dItem(i,false)}return}
   case 'sgadd':{(sgList||[]).forEach((x,j)=>{const c=document.querySelector(`input[data-sg="${j}"]`);if(c&&c.checked)S.custom.push({id:uid(),title:x.title,area:'Custom',target:id,every:x.every,on:x.on,mi:0,who:x.who,how:x.how,vendorId:''})});S=norm(S);save();render();return dItem(item(id),false)}
@@ -796,6 +819,7 @@ document.addEventListener('click',async ev=>{const b=ev.target.closest('[data-ta
   case 'keydel':try{localStorage.removeItem(KEYK)}catch(e){}return render();
   case 'keytest':b.textContent='Testing...';fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=1',{headers:{'x-goog-api-key':gKey()}}).then(r=>toast(r.ok?'The key works':r.status===429?'The key works, but the free limit is used up for now':'Google did not accept this key')).catch(()=>toast('Could not reach Google')).finally(()=>{b.textContent='Test it'});return;
   case 'backup':return backupNow();
+  case 'baklater':setBak({later:L.addD(t,7)});return render();
   case 'wipe':if(!confirm('Erase everything House Care saved on this phone, including photos, your Gemini key and the calendar link? Save a backup first if you might want it.'))return;if(!confirm('Really erase it all?'))return;S=BLANK();clearTimeout(feedTimer);try{Object.keys(localStorage).filter(x=>x.startsWith('housecare')).forEach(x=>localStorage.removeItem(x))}catch(e){}try{const db=await pdb();db.transaction('photos','readwrite').objectStore('photos').clear()}catch(e){}setupDraft=null;setupStep=0;save();return setTab('home');
   }
 });
@@ -804,6 +828,7 @@ $('fab').addEventListener('click',e=>{e.stopPropagation();dVoice()},true);
 
 /* ---------- start ---------- */
 loadLocal();safeRender();
+try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist().catch(()=>{})}catch(e){}
 if('serviceWorker' in navigator){try{navigator.serviceWorker.register('sw.js').then(r=>{try{r.update()}catch(e){}}).catch(()=>{})}catch(e){}}
 checkUpdate();feedSoon();
 window.__hc={get S(){return S},set S(v){S=norm(v);render()},P,render};
