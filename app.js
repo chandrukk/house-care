@@ -1,7 +1,7 @@
 {
-const APP_VERSION='2026-12-22 (v5)';
+const APP_VERSION='2026-12-22 (v6)';
 const TZ='America/New_York';
-const L=HCLib,V=HCVoice,AI=HCAI,IC=HCIcs,SC=HCScan;
+const L=HCLib,V=HCVoice,AI=HCAI,IC=HCIcs,SC=HCScan,WK=HCWeekend;
 const TABS=[['home','Home'],['plan','Plan'],['house','House'],['cars','Cars'],['log','Log'],['vendors','Vendors'],['costs','Costs'],['settings','Settings']];
 const TRADES={plumber:'Plumber',hvac:'Heating and AC',pest:'Pest control',lawn:'Lawn and garden',electrician:'Electrician',roofer:'Roofer',gutters:'Gutters',tree:'Tree service',chimney:'Chimney',cleaner:'Cleaning',movers:'Movers',appliance:'Appliance repair',handyman:'Handyman',car:'Car service',other:'Other'};
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -121,7 +121,7 @@ function vHome(){
   const miles=S.cars.filter(c=>!c.milesAt||L.days(c.milesAt,t)>30);
   let h=`<div class="kpis"><div><b class="${over.length?'warnt':''}">${over.length}</b><span>Overdue</span></div><div><b>${soon.length}</b><span>Due in 30 days</span></div><div><b>${fx.length}</b><span>To fix</span></div><div><b>${money(yearCost(t.slice(0,4)))}</b><span>Spent in ${t.slice(0,4)}</span></div></div>`;
   h+=`<div class="row sect"><button class="btn pri" data-act="scan">Scan a document</button><span class="sub">Receipt, invoice, warranty, manual or service paper</span></div>`;
-  h+=bakNote()+`<div class="cols"><div>`;
+  h+=bakNote()+`<div class="sect"><h2>Got some time?</h2><p class="sub">Pick how long, and get the jobs that matter most with a shopping list.</p><div class="row">${WK.TIMES.map(([m,n])=>`<button class="btn" data-act="wk" data-m="${m}">${n}</button>`).join('')}</div></div>`+`<div class="cols"><div>`;
   if(nw.length)h+=`<div class="sect"><div class="note act"><b>${nw.length} tasks have no history yet.</b> Tell the app roughly when each was last done, so it can work out what's really due. <button class="btn sm pri" data-act="history">Fill in history</button></div></div>`;
   h+=`<div class="sect"><h2>Overdue</h2>${list(over,'Nothing overdue.')}</div>`;
   h+=`<div class="sect"><h2>Due in the next 30 days</h2>${list(soon,'Nothing due in the next 30 days.')}</div>`;
@@ -136,6 +136,26 @@ const PRI={urgent:'Urgent',soon:'Soon',normal:'Soon',later:'Later'};
 const fixSort=(a,b)=>({urgent:0,soon:1,normal:1,later:2}[a.priority]-{urgent:0,soon:1,normal:1,later:2}[b.priority])||(a.created<b.created?-1:1);
 function fRow(f){return `<button class="item" data-act="fix" data-id="${esc(f.id)}"><span class="bar ${f.status==='done'?'off':f.priority==='urgent'?'bad':'soon'}"></span><span><span class="ti">${esc(f.title)}</span><span class="me"><span class="${f.priority==='urgent'?'warnt':''}">${PRI[f.priority]}</span>${f.status==='scheduled'?'<span>Scheduled</span>':''}${f.status==='done'?'<span>Fixed '+fmtD(f.done)+'</span>':''}${f.targetType!=='house'?`<span class="tag">${esc(targetName(f.targetType,f.targetId))}</span>`:''}${f.vendorId?`<span>${esc(vendorName(f.vendorId))}</span>`:''}</span></span></button>`}
 function aRow(a){return `<button class="item" data-act="appt" data-id="${esc(a.id)}"><span class="bar"></span><span><span class="ti">${esc(a.title||'Appointment')}</span><span class="me"><span>${fmtDay(a.date)}${a.time?' '+fmtT(a.time):''}</span>${a.vendorId?`<span>${esc(vendorName(a.vendorId))}</span>`:''}</span></span></button>`}
+
+/* ---------- weekend list (v6) ---------- */
+let wk=null; // {mins, skip:[keys], ticked:Set}
+const wkTrade=t=>t.target==='car'?'car':/tree/i.test(t.title)?'tree':t.area==='Yard'?(/pool/i.test(t.title)?'other':'lawn'):t.area==='Pests'?'pest':/deck|garage door/i.test(t.title)?'handyman':tradeOf(t.title);
+function dWeekend(){if(!wk)return;const w=WK.weekend(P(),S,{mins:wk.mins,skip:wk.skip,keep:[...wk.ticked],tradeOf:wkTrade});wk.w=w;
+  const row=t=>`<div class="spread wkrow"><label class="ck"><input type="checkbox" data-wk="${esc(t.key)}" ${wk.ticked.has(t.key)?'checked':''}> <span><b>${esc(t.title)}</b><br><span class="sub">${esc([t.target!=='house'?t.targetName:'',WK.timeTxt(WK.minutes(t)),dueTxt(t)].filter(Boolean).join(' · '))}</span></span></label><button class="btn sm" data-act="wkswap" data-k="${esc(t.key)}" aria-label="Not today: ${esc(t.title)}">Not today</button></div>`;
+  const pro=([k,ts])=>{const vs=S.vendors.filter(v=>v.trade===k);return `<div class="card"><b>${esc(TRADES[k]||'Other')}</b><p class="sub">${ts.map(t=>esc(t.title+(t.target==='car'?' ('+t.targetName+')':''))).join('; ')}</p><div class="row">${vs.slice(0,2).map(v=>v.phone?`<a class="btn sm" href="tel:${esc(v.phone.replace(/[^\d+]/g,''))}">Call ${esc(v.name)}</a>`:'').join('')}<button class="btn sm" data-act="wkbook" data-t="${esc(k)}">Add a visit</button></div></div>`};
+  openDlg(`<h2>${w.jobs.length?w.jobs.length+(w.jobs.length===1?' job':' jobs')+', about '+WK.timeTxt(w.minutes):'Nothing to do in that time'}</h2>
+  <div class="row">${WK.TIMES.map(([m,n])=>`<button class="chip ${m===wk.mins?'on':''}" data-act="wk" data-m="${m}" aria-pressed="${m===wk.mins}">${n}</button>`).join('')}</div>
+  ${w.buy.length?`<h3>Buy first</h3><ul class="tl">${w.buy.map(b=>`<li><span>${b.n>1?b.n+' x ':''}${esc(b.what)}${b.spec?` <span class="sub">${esc(b.spec)}</span>`:''}</span></li>`).join('')}</ul>`:''}
+  ${w.places.map(([p,ts])=>`<h3>${esc(p)}</h3>${ts.map(row).join('')}`).join('')||'<div class="empty">No job that is due fits. Try a longer time.</div>'}
+  ${w.jobs.length?`<div class="row"><button class="btn pri" data-act="wkdone">Log the ticked ones as done</button>${navigator.share?'<button class="btn" data-act="wkshare">Send the list</button>':''}</div>`:''}
+  ${w.big.length?`<p class="sub">Or use the time for one bigger job: ${w.big.slice(0,3).map(t=>`<button class="linkbtn" data-act="task" data-k="${esc(t.key)}">${esc(t.title)}</button> (${WK.timeTxt(WK.minutes(t))})`).join(' or ')}.</p>`:''}
+  ${w.tooLong.length?`<p class="sub">Needs more time: ${w.tooLong.slice(0,4).map(t=>esc(t.title)+' ('+WK.timeTxt(WK.minutes(t))+')').join('; ')}.</p>`:''}
+  ${w.pros.length?`<h3>For a pro: one visit per trade</h3><div class="list">${w.pros.map(pro).join('')}</div>`:''}
+  <div class="row end"><button class="btn" data-act="close">Close</button></div>`)}
+function wkDone(){const ts=wk.w.jobs.filter(t=>wk.ticked.has(t.key));if(!ts.length)return toast('Tick the ones you finished first');const d=todayS();
+  ts.forEach(t=>{S.log.push({id:uid(),date:d,title:t.title,targetType:t.target,targetId:t.targetId,tasks:[t.key],vendorId:'',parts:0,labor:0,cost:0,miles:t.target==='car'?L.estMiles(car(t.targetId)||{},d):0,notes:'',photo:'',fixId:''});
+    const c=S.tasks[t.key];if(c){delete c.snooze;delete c.firstDue;delete c.skipTo;delete c.skipAt}});
+  S=norm(S);save();wk=null;closeDlg();render();toast('Logged '+ts.length+(ts.length===1?' job':' jobs')+'. Add costs in the Log if you like.')}
 
 /* ---------- PLAN ---------- */
 function vPlan(){
@@ -689,6 +709,7 @@ document.addEventListener('change',async ev=>{const el=ev.target;
   if(el.id==='scancam'||el.id==='scanfile'){const fs=[...el.files];el.value='';if(fs.length)await scanAdd(fs);return}
   if(el.dataset.act==='sctarget'&&scan&&scan.rv){rvRead(el.form);scan.rv.target=el.value;scan.rv.tasks=null;scan.rv.acts=null;return renderScan()}
   if(el.dataset.act==='hq'){histPick(el.dataset.k,el.value);const row=el.closest('.hrow');if(row&&el.value)row.classList.add('donehq');return}
+  if(el.dataset.wk){if(wk)el.checked?wk.ticked.add(el.dataset.wk):wk.ticked.delete(el.dataset.wk);return}
   if(el.id==='hphoto'&&el.files[0]){try{const b=await AI.shrink(el.files[0],1400,.8);const id=await putPhoto(b);if(S.profile.photo)delPhoto(S.profile.photo);S.profile.photo=id;save();render()}catch(e){toast(e.message)}return}
   if(el.id==='rcpt'&&el.files[0]){const st=$('rcptst');try{const b=await AI.shrink(el.files[0],1600,.8);draftPhoto=await putPhoto(b);if(st)st.textContent='Receipt photo added';
       if(gKey()&&st){st.textContent='Reading the receipt...';try{const txt=await AI.ask(AI.docBody({b64:await AI.toB64(b),mime:'image/jpeg'},{today:todayS(),zip:S.profile.zip,tag:'receipt'}),gKey(),localStorage);const r=AI.toDoc(txt,{today:todayS()});const h=r.history[0];const f=document.querySelector('form[data-form=entry]');
@@ -755,6 +776,11 @@ document.addEventListener('click',async ev=>{const b=ev.target.closest('[data-ta
   case 'cy':costYear=b.dataset.y;return render();
   case 'csv':return csv();
   case 'history':return dHistory();
+  case 'wk':wk={mins:+b.dataset.m,skip:wk&&dlg.open?wk.skip:[],ticked:wk&&dlg.open?wk.ticked:new Set()};return dWeekend();
+  case 'wkswap':wk.skip.push(k);wk.ticked.delete(k);{const y=dlgb.scrollTop;dWeekend();dlgb.scrollTop=y}return;
+  case 'wkdone':return wkDone();
+  case 'wkshare':try{await navigator.share({text:WK.asText(wk.w)})}catch(e){}return;
+  case 'wkbook':{const g=wk.w.pros.find(x=>x[0]===b.dataset.t);if(!g)return;const v=S.vendors.find(x=>x.trade===g[0]);return dAppt({title:(TRADES[g[0]]||'Pro')+' visit',vendorId:v?v.id:'',notes:'To do: '+g[1].map(x=>x.title+(x.target==='car'?' ('+x.targetName+')':'')).join('; ')},true)}
   case 'digest':{const txt=IC.digest(P(),S.appts,t,x=>vendorName(x.vendorId));return openDlg(`<h2>Week ahead</h2><pre class="digest">${esc(txt)}</pre><div class="row">${navigator.share?'<button class="btn pri" data-act="share" data-t="'+esc(txt)+'">Send it</button>':''}<button class="btn" data-act="close">Close</button></div>`)}
   case 'share':try{await navigator.share({text:b.dataset.t})}catch(e){}return;
   case 'done':{const tt=taskBy(k);if(!tt)return;const cu=S.custom.find(c=>'c:'+c.id===k);return dEntry({title:tt.title,date:t,targetType:tt.target,targetId:tt.targetId,tasks:[k],vendorId:cu?cu.vendorId:'',miles:tt.target==='car'?(L.estMiles(car(tt.targetId)||{},t)||''):''},true)}
