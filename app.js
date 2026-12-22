@@ -1,7 +1,7 @@
 {
-const APP_VERSION='2026-12-22 (v7)';
+const APP_VERSION='2026-12-22 (v8)';
 const TZ='America/New_York';
-const L=HCLib,V=HCVoice,AI=HCAI,IC=HCIcs,SC=HCScan,WK=HCWeekend;
+const L=HCLib,V=HCVoice,AI=HCAI,IC=HCIcs,SC=HCScan,WK=HCWeekend,RC=HCRecalls;
 const TABS=[['home','Home'],['plan','Plan'],['house','House'],['cars','Cars'],['log','Log'],['vendors','Vendors'],['costs','Costs'],['settings','Settings']];
 const TRADES={plumber:'Plumber',hvac:'Heating and AC',pest:'Pest control',lawn:'Lawn and garden',electrician:'Electrician',roofer:'Roofer',gutters:'Gutters',tree:'Tree service',chimney:'Chimney',cleaner:'Cleaning',movers:'Movers',appliance:'Appliance repair',handyman:'Handyman',car:'Car service',other:'Other'};
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -42,13 +42,14 @@ function norm(x){
   o.custom=arr(o.custom).map(c=>({id:id_(c.id)||uid(),title:s_(c.title||'Task',100),area:s_(c.area||'Custom',30),target:id_(c.target||'house'),every:Array.isArray(c.every)&&+c.every[0]>0&&['mo','y','w'].includes(c.every[1])?[+c.every[0],c.every[1]]:[1,'y'],on:Array.isArray(c.on)?c.on.filter(x=>Array.isArray(x)&&x[0]>=1&&x[0]<=12).map(x=>[+x[0],+x[1]||1]).slice(0,4):null,mi:Math.max(0,num(c.mi)),who:s_(c.who||'DIY',40),how:s_(c.how,200),vendorId:id_(c.vendorId),once:!!c.once,atMiles:Math.max(0,Math.round(num(c.atMiles)))}));
   o.docs=arr(o.docs).map(d=>({id:id_(d.id)||uid(),title:s_(d.title||'Document',80),kind:own(SC.KINDS,d.kind)?d.kind:'other',date:D.test(d.date||'')?d.date:'',added:D.test(d.added||'')?d.added:todayS(),targetType:['house','item','car'].includes(d.targetType)?d.targetType:'house',targetId:id_(d.targetId),logId:id_(d.logId),files:Array.isArray(d.files)?d.files.map(id_).filter(Boolean).slice(0,30):[],notes:s_(d.notes,500)}));
   const st=o.settings&&typeof o.settings==='object'?o.settings:{};o.settings={remindAt:T.test(st.remindAt||'')?st.remindAt:'08:00',digestDay:[-1,0,1,2,3,4,5,6].includes(+st.digestDay)?+st.digestDay:0,digestAt:T.test(st.digestAt||'')?st.digestAt:'18:00'};
+  o.recalls=RC.clean(o.recalls);
   o.rev=Math.max(0,parseInt(o.rev,10)||0);
   return o;
 }
 let saveTimer=null,dirty=false;
 function save(){dirty=true;S.rev++;clearTimeout(saveTimer);saveTimer=setTimeout(flushNow,400);feedSoon()}
 function flushNow(){if(saveTimer){clearTimeout(saveTimer);saveTimer=null}if(!dirty)return;try{localStorage.setItem(KEY,JSON.stringify(S));dirty=false}catch(e){toast('Could not save on this phone. Storage may be full.')}}
-addEventListener('pagehide',flushNow);document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')flushNow();else{checkUpdate();render();feedStale()}});
+addEventListener('pagehide',flushNow);document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')flushNow();else{checkUpdate();render();feedStale();recallAuto()}});
 function loadLocal(){let r=null;try{r=localStorage.getItem(KEY)}catch(e){}
   if(r){try{const raw=JSON.parse(r);S=norm(raw);if(S.profile.since!==((raw&&raw.profile)||{}).since)dirty=true,flushNow()}catch(e){try{localStorage.setItem(KEY+'-damaged-'+Date.now(),r)}catch(x){}S=BLANK();loadErr='Your saved data could not be read, so it was set aside on this phone. Restore a backup in Settings.'}}}
 
@@ -125,6 +126,7 @@ function vHome(){
   h+=`<div class="row sect"><button class="btn pri" data-act="scan">Scan a document</button><span class="sub">Receipt, invoice, quote, warranty, manual or service paper</span></div>`;
   h+=bakNote()+`<div class="sect"><h2>Got some time?</h2><p class="sub">Pick how long, and get the jobs that matter most with a shopping list.</p><div class="row">${WK.TIMES.map(([m,n])=>`<button class="btn" data-act="wk" data-m="${m}">${n}</button>`).join('')}</div></div>`+`<div class="cols"><div>`;
   if(nw.length)h+=`<div class="sect"><div class="note act"><b>${nw.length} tasks have no history yet.</b> Tell the app roughly when each was last done, so it can work out what's really due. <button class="btn sm pri" data-act="history">Fill in history</button></div></div>`;
+  h+=recallNote()+warNote();
   h+=`<div class="sect"><h2>Overdue</h2>${list(over,'Nothing overdue.')}</div>`;
   h+=`<div class="sect"><h2>Due in the next 30 days</h2>${list(soon,'Nothing due in the next 30 days.')}</div>`;
   h+=`</div><div>`;
@@ -303,6 +305,55 @@ function dFix(f,isNew){openDlg(`<h2>${isNew?'Something to fix':'Repair'}</h2><fo
   <label>Notes<textarea name="notes" rows="2">${esc(f.notes||'')}</textarea></label>
   <div class="row"><button class="btn pri">Save</button>${!isNew&&f.status!=='done'?`<button class="btn" type="button" data-act="fixdone" data-id="${esc(f.id)}">Fixed: log it</button>`:''}${!isNew?`<button class="btn bad" type="button" data-act="fixdel" data-id="${esc(f.id)}">Delete</button>`:''}<button class="btn" type="button" data-act="close">Cancel</button></div></form>
   ${!isNew?quotesSect(f):''}${!isNew&&f.status!=='done'?helpBox(`data-id="${esc(f.id)}"`):''}`)}
+/* ---------- recalls and warranties (v8) ---------- */
+let rcBusy=false,rcTried=0;
+const recallsFor=id=>RC.split(S).open.filter(r=>r.id===id);
+const nRec=n=>n+(n===1?' recall':' recalls');
+const RCSENDS='It sends each car\'s make, model and year to NHTSA, and the kind of appliance to CPSC. Nothing else leaves your phone.';
+function recallNote(){const r=S.recalls,t=RC.targets(S);if(!t.ready.length&&!t.missing.length)return '';
+  if(!r.on)return `<div class="sect"><div class="note"><span><b>Any recalls?</b> Check your cars and appliances against the official US lists.</span> <button class="btn sm pri" data-act="recalls">Check for recalls</button></div></div>`;
+  const o=RC.split(S).open,bad=o.some(x=>x.flag==='drive');
+  if(!o.length)return `<p class="sub">${r.at?`No recalls waiting. Checked ${fmtD(r.at)}.`:'Recalls are not checked yet.'} <button class="linkbtn" data-act="recalls">Recalls</button></p>`;
+  return `<div class="sect"><div class="note ${bad?'warn':'act'}"><span><b>${nRec(o.length)} to check.</b> ${bad?'One says not to drive the car until it is fixed.':'Recall repairs are usually free.'}</span> <button class="btn sm pri" data-act="recalls">See recalls</button></div></div>`}
+// Warranties that end within 60 days.
+const warSoon=()=>{const t=todayS(),e=L.addD(t,60);return S.items.filter(i=>!i.retired&&i.warranty&&i.warranty>=t&&i.warranty<=e).sort((a,b)=>a.warranty<b.warranty?-1:1)};
+function warNote(){const w=warSoon();return w.length?`<div class="sect"><h2>Warranty ending</h2><div class="list">${w.map(i=>`<button class="item" data-act="item" data-id="${esc(i.id)}"><span class="bar soon"></span><span><span class="ti">${esc(itemName(i))}: ends ${fmtD(i.warranty)}</span><span class="me"><span>Get any problem looked at while it is still covered</span></span></span></button>`).join('')}</div></div>`:''}
+// Calendar notes: a warranty about to end, and recalls nobody has answered.
+function feedNotes(){const t=todayS(),out=[];
+  S.items.filter(i=>!i.retired&&i.warranty>=t&&!S.custom.some(c=>c.target===i.id&&/^Warranty ends/.test(c.title))).forEach(i=>{const d=L.addD(i.warranty,-30);out.push({id:'war-'+i.id,date:d<t?i.warranty:d,title:d<t?'Warranty ends today: '+itemName(i):'Warranty ends '+fmtD(i.warranty)+': '+itemName(i),desc:'Get any problem looked at while it is still covered.'})});
+  const o=RC.split(S).open;if(o.length)out.push({id:'recalls',date:L.addD(t,7),title:nRec(o.length)+' still to check',desc:o.slice(0,12).map(r=>'- '+r.title+' ('+targetName(r.type,r.id)+')').join('\n')+'\nOpen House Care to answer them.'});
+  return out}
+function recallRow(r){return `<details class="rc"><summary><span>${esc(r.title)}<span class="me">${r.flag==='drive'?'<span class="warnt">Do not drive</span>':r.flag?'<span class="warnt">Park outside, away from buildings</span>':''}${r.named?'<span class="warnt">Lists your model number</span>':''}${r.fixId&&S.fixes.some(f=>f.id===r.fixId)?'<span class="tag">On your Fix list</span>':r.st==='done'?'<span class="tag">Closed</span>':''}<span>${fmtD(r.date)}</span></span></span></summary>
+  <p>${esc(r.summary)}</p>${r.risk?`<p><b>Risk:</b> ${esc(r.risk)}</p>`:''}${r.remedy?`<p><b>Remedy:</b> ${esc(r.remedy)}${r.ota?' This one can arrive as a software update.':''}</p>`:''}
+  <p class="sub">${r.src} recall ${esc(r.num)}</p>${r.st==='done'?`<div class="row"><button class="btn sm" data-act="rcopen" data-id="${esc(r.key)}">Reopen</button></div>`:r.fixId&&S.fixes.some(f=>f.id===r.fixId)?`<div class="row"><button class="btn sm" data-act="fix" data-id="${esc(r.fixId)}">Open the repair</button></div>`:`<div class="row"><button class="btn sm pri" data-act="rcfix" data-id="${esc(r.key)}">Add to Fix list</button><button class="btn sm" data-act="rcdone" data-id="${esc(r.key)}">Already fixed or not mine</button></div>`}
+  ${r.src==='CPSC'?`<p><a href="${esc(r.url)}" target="_blank" rel="noopener">Open the official notice</a></p>`:''}</details>`}
+function dRecalls(){const r=S.recalls,t=RC.targets(S),sp=RC.split(S),groups=[...new Map(sp.open.map(x=>[x.id,x.type])).entries()],un=t.ready.filter(x=>r.checked[x.id]!==x.sig);
+  let h=`<h2>Recalls</h2>`;
+  if(!r.on)h+=`<p>Checks your cars and appliances against the official US recall lists now, then once a week when you open the app.</p><p class="sub">${RCSENDS}</p>`;
+  else h+=`<p class="sub">${r.at?'Last checked '+fmtD(r.at)+'. ':''}Checks once a week when you open the app.</p>`;
+  if(rcBusy)h+=`<p class="note">Checking the official lists...</p>`;
+  else if(r.on&&un.length)h+=`<p class="note warn">Could not check ${esc(un.map(x=>targetName(x.type,x.id)).join(', '))}. Try again later, or look on <a href="${RC.VIN_URL}" target="_blank" rel="noopener">NHTSA</a> or <a href="https://www.cpsc.gov/Recalls" target="_blank" rel="noopener">CPSC</a>.</p>`;
+  groups.forEach(([id,type])=>{const rs=sp.open.filter(x=>x.id===id);h+=`<div class="sect"><h3>${esc(targetName(type,id))}</h3>${type==='car'
+    ?`<p class="sub">These cover the model and year, so some may not apply or may be fixed already. <a href="${RC.VIN_URL}" target="_blank" rel="noopener">Look up your VIN at NHTSA</a> to see only what is still open on your car.</p><div class="row"><button class="btn sm" data-act="rcclear" data-id="${esc(id)}">My VIN shows nothing open</button></div>`
+    :`<p class="sub">These match the brand and kind. Compare the model number in the notice with your label.</p>`}${rs.map(recallRow).join('')}</div>`});
+  if(r.on&&r.at&&!sp.open.length&&!un.length&&t.ready.length)h+=`<div class="empty">No recalls waiting for ${esc(t.ready.map(x=>targetName(x.type,x.id)).join(', '))}.</div>`;
+  if(t.missing.length)h+=`<div class="sect"><h3>Not checked</h3><p class="sub">Add what is missing and they are checked too.</p>${t.missing.map(x=>`<p><button class="linkbtn" data-act="${x.type==='car'?'car':'item'}" data-id="${esc(x.id)}">${esc(targetName(x.type,x.id))}</button> <span class="sub">needs a ${x.need}</span></p>`).join('')}</div>`;
+  if(sp.closed.length)h+=`<details class="sect"><summary>${sp.closed.length} handled</summary>${sp.closed.map(recallRow).join('')}</details>`;
+  h+=`<div class="row">${t.ready.length?`<button class="btn ${r.on?'':'pri'}" data-act="rcgo" ${rcBusy?'disabled':''}>${r.on?'Check now':'Check for recalls'}</button>`:''}${r.on?'<button class="btn" data-act="rcoff">Stop checking</button>':''}<button class="btn" data-act="close">Close</button></div>`;
+  const y=dlg.open&&$('rcdlg')?dlgb.scrollTop:0;openDlg(`<div id="rcdlg">${h}</div>`);dlgb.scrollTop=y}
+async function recallRun(show){if(rcBusy)return;rcBusy=true;rcTried=Date.now();if(show)dRecalls();let msg='';
+  try{const res=await RC.check(JSON.parse(JSON.stringify(S)),todayS(),u=>{const c=new AbortController(),k=setTimeout(()=>c.abort(),25e3);return fetch(u,{signal:c.signal,referrerPolicy:'no-referrer',credentials:'omit'}).finally(()=>clearTimeout(k))});
+    if(!show&&!S.recalls.on)return;
+    const m=RC.merge(S.recalls,res,todayS());S.recalls=RC.clean(m);save();
+    msg=!Object.keys(res.checked).length?'Could not reach the recall lists':m.fresh?nRec(m.fresh)+' found':show?'Nothing new':''}
+  catch(e){console.error(e);msg='Could not check: '+e.message}
+  finally{rcBusy=false}
+  if($('rcdlg')&&dlg.open)dRecalls();const a=document.activeElement;if(!(a&&a.matches('main input,main textarea,main select')))render();if(msg&&(show||!/^Could/.test(msg)))toast(msg)}
+function recallAuto(){if(navigator.onLine&&Date.now()-rcTried>36e5&&RC.due(S,todayS()))recallRun(false)}
+function recallSet(key,st){const r=S.recalls.list.find(x=>x.key===key);if(!r)return;r.st=st;save();render();dRecalls()}
+function recallFix(key){const r=S.recalls.list.find(x=>x.key===key);if(!r)return;const f={id:uid(),title:s_('Recall: '+r.title,80),priority:r.flag?'urgent':'soon',status:'open',targetType:r.type,targetId:r.id,vendorId:'',location:'',notes:s_(`${r.src} recall ${r.num}. ${r.type==='car'?(r.ota?'May come as a software update. ':'')+'Book it with the dealer or service center, usually free.':'Follow the notice: '+r.url} ${r.remedy}`,480),created:todayS(),done:''};
+  S.fixes.push(f);r.fixId=f.id;S=norm(S);save();render();dFix(S.fixes.find(x=>x.id===f.id),false);toast('Added to your Fix list')}
+
 /* ---------- quotes (v7) ---------- */
 const quotesFor=id=>S.quotes.filter(q=>q.fixId===id);
 function quotesSect(f){const r=SC.rankQuotes(quotesFor(f.id),todayS()),open=f.status!=='done';if(!open&&!r.length)return '';
@@ -443,6 +494,7 @@ function iRow(i){const n=P().filter(t=>t.targetId===i.id&&t.status!=='off');cons
 function dItem(i,isNew){
   const ts=isNew?[]:P().filter(t=>t.targetId===i.id);const age=L.ageNote(i,todayS());
   openDlg(`<h2>${isNew?'Add a system or appliance':esc(itemName(i))}</h2>
+  ${!isNew&&recallsFor(i.id).length?`<p><button class="linkbtn" data-act="recalls">${nRec(recallsFor(i.id).length)} to check</button></p>`:''}
   ${!isNew&&age?`<p class="${/budget/.test(age)?'warnt':'sub'}">${esc(age)}</p>`:''}
   ${gKey()?`<div class="row"><label class="btn ${isNew?'pri':''}" style="flex-direction:row">${i.photo?'Read a new label photo':'Snap the label'}<input type="file" accept="image/*" id="labelfile" data-id="${esc(i.id||'')}" hidden></label><span class="sub" id="labelst"></span></div>`:`<p class="sub">Add a Gemini key in Settings to fill this in from a photo of the label.</p>`}
   ${i.photo?`<img data-photo="${esc(i.photo)}" class="thumb" alt="Label" hidden>`:''}
@@ -633,6 +685,7 @@ function vCars(){const t=todayS();
     <form class="row" data-form="miles" data-id="${esc(c.id)}"><input name="m" inputmode="numeric" placeholder="Odometer now" aria-label="Odometer miles" style="flex:1"><button class="btn sm">Update miles</button></form>
     ${c.fuel==='ev'&&/^0[78]/.test(S.profile.zip||'')?'<p class="sub">Electric cars are exempt from New Jersey inspection.</p>':''}
     <div class="row"><button class="btn sm" data-act="scan" data-type="car" data-id="${esc(c.id)}">Scan a service paper</button>${docsFor('car',c.id).length?`<span class="sub">${docsFor('car',c.id).length} documents. Tap Edit to see them.</span>`:''}</div>
+    ${recallsFor(c.id).length?`<p><button class="linkbtn" data-act="recalls">${nRec(recallsFor(c.id).length)} to check</button></p>`:''}
     <h4>Coming up</h4>${list(up.length?up:ts.filter(x=>x.status!=='new').slice(0,3),'Nothing soon.')}
     ${ts.some(needsHist)?`<p class="sub">${ts.filter(needsHist).length} tasks have no history. <button class="linkbtn" data-act="history">Fill in history</button></p>`:''}
     <p class="sub">Spent ${t.slice(0,4)}: ${money(S.log.filter(l=>l.targetType==='car'&&l.targetId===c.id&&l.date.startsWith(t.slice(0,4))).reduce((a,l)=>a+costOf(l),0))}</p></div>`}).join('')+`</div>`;
@@ -707,7 +760,7 @@ let feedTimer=null;
 // Coming back to the app refreshes a calendar that was last sent over 6 hours ago.
 function feedStale(){const fi=feedInfo();if(fi&&fi.gist&&Date.now()-(fi.at||0)>216e5)feedSoon()}
 function feedSoon(){const fi=feedInfo();if(!fi||!fi.gist)return;clearTimeout(feedTimer);feedTimer=setTimeout(pushFeedNow,4000)}
-function feedText(){return IC.feed({tasks:P(),appts:S.appts,today:todayS(),remindAt:S.settings.remindAt,digestDay:S.settings.digestDay,digestAt:S.settings.digestAt,nameOf:a=>vendorName(a.vendorId)})}
+function feedText(){return IC.feed({tasks:P(),appts:S.appts,today:todayS(),remindAt:S.settings.remindAt,digestDay:S.settings.digestDay,digestAt:S.settings.digestAt,nameOf:a=>vendorName(a.vendorId),notes:feedNotes()})}
 async function pushFeedNow(){const fi=feedInfo()||{};let tok='';try{tok=localStorage.getItem(TOKK)||''}catch(e){}if(!tok)return;
   try{const r=await IC.pushFeed(fetch.bind(window),tok,fi.gist||'',feedText());const n={gist:r.gist||fi.gist,owner:r.owner||fi.owner,at:Date.now()};localStorage.setItem(FEEDK,JSON.stringify(n));if(tab==='settings')render();return true}
   catch(e){fi.err=e.message;try{localStorage.setItem(FEEDK,JSON.stringify(fi))}catch(x){}if(tab==='settings')render();toast(e.message);return false}}
@@ -841,6 +894,13 @@ document.addEventListener('click',async ev=>{const b=ev.target.closest('[data-ta
   case 'edel':{const l=S.log.find(x=>x.id===id);if(!l||!confirm('Delete this log entry?'))return;S.log=S.log.filter(x=>x!==l);dropPhoto(l.photo);save();closeDlg();return render()}
   case 'newfix':return dFix({priority:'soon',status:'open'},true);
   case 'fix':{const f=S.fixes.find(x=>x.id===id);return f&&dFix(f,false)}
+  case 'recalls':return dRecalls();
+  case 'rcgo':return recallRun(true);
+  case 'rcoff':S.recalls.on=false;save();render();closeDlg();return toast('Recall checks are off');
+  case 'rcdone':return recallSet(id,'done');
+  case 'rcopen':return recallSet(id,'');
+  case 'rcfix':return recallFix(id);
+  case 'rcclear':S.recalls.list.forEach(r=>{if(r.id===id&&!r.fixId)r.st='done'});save();render();return dRecalls();
   case 'quote':{const q=S.quotes.find(x=>x.id===id);return q&&dQuote(q,false)}
   case 'qnew':return dQuote({fixId:id},true);
   case 'qpick':return quotePick(id);
@@ -904,6 +964,6 @@ $('fab').addEventListener('click',e=>{e.stopPropagation();dVoice()},true);
 loadLocal();safeRender();
 try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist().catch(()=>{})}catch(e){}
 if('serviceWorker' in navigator){try{navigator.serviceWorker.register('sw.js').then(r=>{try{r.update()}catch(e){}}).catch(()=>{})}catch(e){}}
-checkUpdate();feedSoon();
+checkUpdate();feedSoon();recallAuto();
 window.__hc={get S(){return S},set S(v){S=norm(v);render()},P,render};
 }

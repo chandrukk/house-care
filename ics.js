@@ -66,6 +66,8 @@
     const horizon = addD(today, 400);
     tasks.filter((t) => t.status !== 'off' && t.status !== 'new' && t.due <= horizon).forEach((t) => body.push(...taskEvent(t, t.due < today ? today : t.due, remindAt)));
     (appts || []).filter((a) => !a.done && a.date && a.date >= addD(today, -1)).forEach((a) => body.push(...apptEvent(a, nameOf ? nameOf(a) : '', remindAt)));
+    // Dated notes: a warranty about to end, recalls to answer.
+    (o.notes || []).forEach((n) => body.push('BEGIN:VEVENT', 'UID:note-' + uidSafe(n.id) + '@house-care', 'DTSTAMP:' + stamp(), 'SUMMARY:' + txt(n.title), 'DTSTART;VALUE=DATE:' + n.date.replace(/-/g, ''), 'DTEND;VALUE=DATE:' + addD(n.date, 1).replace(/-/g, ''), 'TRANSP:TRANSPARENT', 'DESCRIPTION:' + txt(n.desc), ...alarm(n.title, 'PT' + toMin(remindAt) + 'M'), 'END:VEVENT'));
     // Overdue tasks ring again each week for a month, as one event, even if the app is not opened.
     const late = o.nudge === false ? [] : tasks.filter((t) => t.status === 'overdue');
     if (late.length) for (let w = 1; w <= 4; w++) {
