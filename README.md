@@ -2,7 +2,7 @@
 
 A proactive maintenance plan for your house and cars, on your phone. Describe your home once (systems, appliances, outside, cars) and House Care works out what needs doing and when, reminds you on the day, and keeps the history and costs.
 
-**Your data stays on your phone.** Everything is saved in the browser's storage on the device, with a backup file you can save. Nothing personal is stored in this repository. Gemini reading sends only that photo or document to Google with your own API key. The optional calendar feed is a secret GitHub gist made with your own token.
+**Your data stays on your phone.** Everything is saved in the browser's storage on the device, with a backup file you can save. Nothing personal is stored in this repository. Gemini reading sends only that photo or document to Google with your own API key. The optional calendar feed is a secret GitHub gist made with your own token. If you turn on sharing, an encrypted copy of your data goes to a second secret gist until you stop.
 
 ## What it does
 
@@ -14,6 +14,7 @@ A proactive maintenance plan for your house and cars, on your phone. Describe yo
 | House | Every system and appliance with brand, model, serial, age and warranty. Snap the label and Gemini fills it in. Shows when an item is near the end of its usual life. "Replaced it" keeps the old one's history |
 | Scan a document | One Scan button on Home, the House tab, every appliance and every car. Take a photo of each page or pick a PDF: a receipt, invoice, service report, warranty, manual, home inspection report or car service paper. Gemini works out what it is and which appliance or car it is for (asking when there are two of a kind), then offers to log the work with its cost and the tasks it covers, set the warranty end with a reminder a month before, and turn the technician's advice into Fix list items, new tasks or new due dates (by date or miles). You check it all before it's saved |
 | Documents | Every scanned page or PDF is kept with its appliance, car or log entry, and can be opened later from there or from the House tab |
+| Sharing | Let someone see this home on their phone, view only. The data is encrypted on the owner's phone (AES-256-GCM) and kept in a secret GitHub gist; the key is only in the invite link. The other phone needs no GitHub account. Photos and scanned pages are not shared. Stopping deletes the shared copy |
 | Recalls | After you turn it on, checks your cars (NHTSA) and appliances (CPSC) once a week when you open the app. Sends only a car's make, model and year and the kind of appliance; brand and model are matched on the phone. Add a recall to the Fix list in one tap. Warranties about to end show on Home and in the calendar |
 | Quotes | Scan a contractor's quote, or type it in, and it stays with the repair instead of being logged as spending. Compare price, what is covered, what is not, warranty and expiry side by side, choose one, and its price fills in when the work is logged |
 | Weekend list | Pick 30 minutes to half a day on Home and get the due jobs that matter most, grouped by place, with one shopping list. Swap jobs out, log the finished ones in one tap. Pro jobs are grouped into one visit per trade |
@@ -34,7 +35,7 @@ Open https://chandrukk.github.io/house-care/ in Safari, tap Share, then **Add to
 
 ## Code
 
-No build step. `library.js` (task library and plan engine), `voice-parse.js`, `ai.js` (Gemini), `scan.js` (scanning documents: the request, the answer check, matching and next steps), `weekend.js` (weekend list), `ics.js` (calendar), `app.js` (screens).
+No build step. `library.js` (task library and plan engine), `voice-parse.js`, `ai.js` (Gemini), `scan.js` (scanning documents: the request, the answer check, matching and next steps), `weekend.js` (weekend list), `ics.js` (calendar), `share.js` (sharing: encryption, invite, gist), `app.js` (screens).
 
 ```
 python3 -m http.server 8000      # then open http://localhost:8000

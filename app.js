@@ -1,7 +1,7 @@
 {
-const APP_VERSION='2026-12-22 (v9)';
+const APP_VERSION='2026-12-22 (v10)';
 const TZ='America/New_York';
-const L=HCLib,V=HCVoice,AI=HCAI,IC=HCIcs,SC=HCScan,WK=HCWeekend,RC=HCRecalls;
+const L=HCLib,V=HCVoice,AI=HCAI,IC=HCIcs,SC=HCScan,WK=HCWeekend,RC=HCRecalls,SH=HCShare;
 const TABS=[['home','Home'],['plan','Plan'],['house','House'],['cars','Cars'],['log','Log'],['vendors','Vendors'],['costs','Costs'],['settings','Settings']];
 const TRADES={plumber:'Plumber',hvac:'Heating and AC',pest:'Pest control',lawn:'Lawn and garden',electrician:'Electrician',roofer:'Roofer',gutters:'Gutters',tree:'Tree service',chimney:'Chimney',cleaner:'Cleaning',movers:'Movers',appliance:'Appliance repair',handyman:'Handyman',car:'Car service',other:'Other'};
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -20,7 +20,8 @@ const main=$('main'),dlg=$('dlg'),dlgb=$('dlgbody');
 
 /* ---------- state ---------- */
 const BLANK=()=>({v:1,profile:{setup:false},items:[],cars:[],log:[],vendors:[],appts:[],fixes:[],quotes:[],docs:[],tasks:{},custom:[],settings:{remindAt:'08:00',digestDay:0,digestAt:'18:00'},rev:0});
-let editing=false,S=BLANK(),loadErr='',tab='home',planFilter='all',costYear=todayS().slice(0,4),setupStep=0,setupDraft=null,docReview=null,busy='';
+// VW: set when this phone is only looking at someone else's shared home. S then holds that home, and nothing is saved over this phone's own data.
+let VW=null,editing=false,S=BLANK(),loadErr='',tab='home',planFilter='all',costYear=todayS().slice(0,4),setupStep=0,setupDraft=null,docReview=null,busy='';
 try{const h=location.hash.slice(1);if(TABS.some(t=>t[0]===h))tab=h}catch(e){}
 const KEY='housecare',KEYK='housecare-gemini-key',TOKK='housecare-gh-token',FEEDK='housecare-feed';
 const D=/^\d{4}-\d{2}-\d{2}$/,T=/^([01]\d|2[0-3]):[0-5]\d$/;
@@ -48,11 +49,11 @@ function norm(x){
 }
 let saveTimer=null,dirty=false,lastRaw=null;
 // Another tab saved something newer: take it over, so this tab does not write its old copy on top.
-function syncIn(){if(dirty)return;let r=null;try{r=localStorage.getItem(KEY)}catch(e){}if(!r||r===lastRaw)return;
+function syncIn(){if(dirty||VW)return;let r=null;try{r=localStorage.getItem(KEY)}catch(e){}if(!r||r===lastRaw)return;
   try{S=norm(JSON.parse(r))}catch(e){return}lastRaw=r;planCache=null;refresh()}
-function save(){dirty=true;S.rev++;clearTimeout(saveTimer);saveTimer=setTimeout(flushNow,400);feedSoon()}
-function flushNow(){if(saveTimer){clearTimeout(saveTimer);saveTimer=null}if(!dirty)return;try{const r=JSON.stringify(S);localStorage.setItem(KEY,r);lastRaw=r;dirty=false}catch(e){toast('Could not save on this phone. Storage may be full.')}}
-addEventListener('pagehide',flushNow);document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')flushNow();else{syncIn();checkUpdate();refresh();feedStale();recallAuto()}});
+function save(){if(VW)return;dirty=true;shareSoon();S.rev++;clearTimeout(saveTimer);saveTimer=setTimeout(flushNow,400);feedSoon()}
+function flushNow(){if(saveTimer){clearTimeout(saveTimer);saveTimer=null}if(!dirty||VW)return;try{const r=JSON.stringify(S);localStorage.setItem(KEY,r);lastRaw=r;dirty=false}catch(e){toast('Could not save on this phone. Storage may be full.')}}
+addEventListener('pagehide',flushNow);document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')flushNow();else{syncIn();checkUpdate();refresh();feedStale();recallAuto();shareTick()}});
 addEventListener('storage',e=>{if(e.key===KEY)syncIn()});
 function loadLocal(){let r=null;try{r=localStorage.getItem(KEY)}catch(e){}
   if(r){try{const raw=JSON.parse(r);S=norm(raw);lastRaw=r;if(S.profile.since!==((raw&&raw.profile)||{}).since)dirty=true,flushNow()}catch(e){try{localStorage.setItem(KEY+'-damaged-'+Date.now(),r)}catch(x){}S=BLANK();loadErr='Your saved data could not be read, so it was set aside on this phone. Restore a backup in Settings.'}}}
@@ -100,7 +101,7 @@ const formId=()=>{const f=dlgb.querySelector('form[data-form]');return f?f.datas
 ['input','change'].forEach(n=>document.addEventListener(n,e=>{const el=e.target;if(!el.matches||!el.matches('input,textarea,select'))return;if(main.contains(el)){mainTouched=true;if(el.dataset.rv&&docReview)(docReview.ticks=docReview.ticks||{})[el.dataset.rv+'|'+el.dataset.i]=el.checked}else if(dlg.contains(el)&&el.closest('form[data-form]'))dlgTouched=true},true));
 const unsaved=()=>dlgTouched||!!(scan&&(scan.busy||scan.rv||scan.pages.length));
 function refresh(){if(!mainTouched)render()}
-function openDlg(h){const was=dlg.open&&dlgTouched?formId():'';dlgb.innerHTML=h;if(!was||was!==formId())dlgTouched=false;try{if(!dlg.open)dlg.showModal()}catch(e){dlg.setAttribute('open','')}dlgb.scrollTop=0;showPhotos()}
+function openDlg(h){const was=dlg.open&&dlgTouched?formId():'';dlgb.innerHTML=h;if(!was||was!==formId())dlgTouched=false;try{if(!dlg.open)dlg.showModal()}catch(e){dlg.setAttribute('open','')}dlgb.scrollTop=0;lockView(dlgb);showPhotos()}
 function closeDlg(){try{dlg.close()}catch(e){dlg.removeAttribute('open')}}
 dlg.addEventListener('click',e=>{if(e.target!==dlg)return;if(unsaved())return toast('Not saved yet. Tap Save or Cancel.');closeDlg()});
 dlg.addEventListener('cancel',e=>{if(unsaved()&&!confirm('Close without saving?'))e.preventDefault()});
@@ -111,11 +112,12 @@ function render(){
   $('tabs').innerHTML=TABS.map(([k,n])=>`<button data-tab="${k}" ${k===tab?'aria-current="page"':''}>${n}</button>`).join('');
   const sum=S.profile.setup?P():[];const over=sum.filter(t=>t.status==='overdue').length,soon=sum.filter(t=>t.status==='soon').length;
   $('stat').innerHTML=S.profile.setup?`<span class="pill ${over?'bad':''}">${over} overdue</span><span class="pill">${soon} due soon</span>`:'';
-  let h=loadErr?`<div class="note warn">${esc(loadErr)}</div>`:'';
+  let h=(loadErr&&!VW?`<div class="note warn">${esc(loadErr)}</div>`:'')+viewBar();
+  if(VW&&VW.ended){main.innerHTML=h;$('fab').hidden=true;return}
   if(editing||(!S.profile.setup&&['home','plan','house'].includes(tab)))h+=vSetup();
-  else h+=({home:vHome,plan:vPlan,house:vHouse,cars:vCars,log:vLog,vendors:vVendors,costs:vCosts,settings:vSettings}[tab]||vHome)();
+  else h+=({home:vHome,plan:vPlan,house:vHouse,cars:vCars,log:vLog,vendors:vVendors,costs:vCosts,settings:VW?vShared:vSettings}[tab]||vHome)();
   h+=`<p class="sub foot">House Care ${APP_VERSION}</p>`;
-  main.innerHTML=h;mainTouched=false;$('fab').hidden=!S.profile.setup;showPhotos();
+  main.innerHTML=h;mainTouched=false;$('fab').hidden=!S.profile.setup||!!VW;lockView(main);showPhotos();
   try{const cur=document.querySelector('nav [aria-current=page]');if(cur)cur.scrollIntoView({block:'nearest',inline:'nearest'})}catch(e){}
 }
 function safeRender(){try{render()}catch(e){console.error(e);main.innerHTML='<div class="note warn">Something went wrong showing this page. Your data is safe. Try another tab, or reload the app.</div>'}}
@@ -129,10 +131,10 @@ function list(arr,empty,opt){return arr.length?`<div class="list">${arr.map(t=>t
 /* ---------- HOME ---------- */
 function vHome(){
   const p=P(),t=todayS();
-  const over=p.filter(x=>x.status==='overdue'),soon=p.filter(x=>x.status==='soon'),nw=p.filter(needsHist);
+  const over=p.filter(x=>x.status==='overdue'),soon=p.filter(x=>x.status==='soon'),nw=VW?[]:p.filter(needsHist);
   const ap=S.appts.filter(a=>!a.done&&a.date>=t).sort((a,b)=>(a.date+a.time)<(b.date+b.time)?-1:1).slice(0,6);
   const fx=S.fixes.filter(f=>f.status!=='done');
-  const miles=S.cars.filter(c=>!c.milesAt||L.days(c.milesAt,t)>30);
+  const miles=VW?[]:S.cars.filter(c=>!c.milesAt||L.days(c.milesAt,t)>30);
   let h=`<div class="kpis"><div><b class="${over.length?'warnt':''}">${over.length}</b><span>Overdue</span></div><div><b>${soon.length}</b><span>Due in 30 days</span></div><div><b>${fx.length}</b><span>To fix</span></div><div><b>${money(yearCost(t.slice(0,4)))}</b><span>Spent in ${t.slice(0,4)}</span></div></div>`;
   h+=`<div class="row sect"><button class="btn pri" data-act="scan">Scan a document</button><span class="sub">Receipt, invoice, quote, warranty, manual or service paper</span></div>`;
   h+=bakNote()+`<div class="sect"><h2>Got some time?</h2><p class="sub">Pick how long, and get the jobs that matter most with a shopping list.</p><div class="row">${WK.TIMES.map(([m,n])=>`<button class="btn" data-act="wk" data-m="${m}">${n}</button>`).join('')}</div></div>`+`<div class="cols"><div>`;
@@ -199,6 +201,7 @@ function dTask(k){const t=taskBy(k);if(!t)return;const ch=S.tasks[k]||{};
   <div class="facts"><div><span>How often</span><b>${t.once?'Once':esc(L.everyTxt(t.every))}${t.mi?' or '+t.mi.toLocaleString()+' miles':''}</b></div><div><span>Last done</span><b>${t.last?fmtD(t.last):'Not logged'}${t.lastMiles?' at '+t.lastMiles.toLocaleString()+' mi':''}</b></div><div><span>Next</span><b class="${t.status==='overdue'?'warnt':''}">${esc(dueTxt(t))}${t.status!=='new'&&t.status!=='off'?' ('+fmtD(t.due)+')':''}</b></div>${t.dueMiles?`<div><span>Or at</span><b>${t.dueMiles.toLocaleString()} mi (${t.milesLeft>0?t.milesLeft.toLocaleString()+' to go':'reached'})</b></div>`:''}</div>
   <div class="row"><button class="btn pri" data-act="done" data-k="${esc(k)}">Mark done</button>${t.status!=='off'?`<button class="btn" data-act="snooze" data-k="${esc(k)}">Snooze</button>${t.once||t.why==='anchor'?'':`<button class="btn" data-act="skip" data-k="${esc(k)}">Skip this time</button>`}`:''}<button class="btn" data-act="ics1" data-k="${esc(k)}">Add to Calendar</button></div>
   ${t.status!=='off'?helpBox(`data-k="${esc(k)}"`):''}
+  ${VW&&ch.note?`<p><b>Note:</b> ${esc(ch.note)}</p>`:''}
   <form class="sect" data-form="tset" data-k="${esc(k)}" style="margin-top:16px"><h3>Change it</h3>
   <div class="row"><label style="flex:1">Every<input name="n" type="number" min="1" max="120" value="${t.every[0]}"></label><label style="flex:1">&nbsp;<select name="u">${[['w','weeks'],['mo','months'],['y','years']].map(([v,n])=>`<option value="${v}" ${t.every[1]===v?'selected':''}>${n}</option>`).join('')}</select></label>${t.target==='car'?`<label style="flex:1">or miles<input name="mi" inputmode="numeric" value="${t.mi||''}" placeholder="none"></label>`:''}</div>
   <label>Last done (if not in the log)<input name="last" type="date" value="${esc(ch.lastDone||'')}" max="${todayS()}"></label>
@@ -221,7 +224,7 @@ function helpCtx(src){const p=S.profile;let thing='',where='',title,note='',kind
   const home=[{single:'single-family house',town:'townhouse',condo:'condo',multi:'multi-family house'}[p.type],p.built?'built '+p.built:'',p.sqft?p.sqft+' sq ft':'',p.floors?p.floors+' floors':''].filter(Boolean).join(', ');
   return {title,kind,thing,where,home:tt==='car'?'':home,note:note.slice(0,200),zip:p.zip||'',today:todayS()}}
 function helpSrc(b){if(b.dataset.k){const t=taskBy(b.dataset.k);return t&&{task:t,id:'k|'+b.dataset.k}}const f=S.fixes.find(x=>x.id===b.dataset.id);return f&&{fix:f,id:'f|'+f.id}}
-function helpBox(attr){return `<div class="sect help"><h3>Get it done</h3><p class="sub">Tap for steps, a rough local price, or two pros near you.</p><div class="row"><button class="btn" data-act="hguide" ${attr}>How to do it</button><button class="btn" data-act="hpros" ${attr}>Find 2 local pros</button></div><div id="hout" aria-live="polite"></div></div>`}
+function helpBox(attr){if(VW)return '';return `<div class="sect help"><h3>Get it done</h3><p class="sub">Tap for steps, a rough local price, or two pros near you.</p><div class="row"><button class="btn" data-act="hguide" ${attr}>How to do it</button><button class="btn" data-act="hpros" ${attr}>Find 2 local pros</button></div><div id="hout" aria-live="polite"></div></div>`}
 const usd=n=>n?money(n):'free';
 function priceTxt(pc){if(!pc||!pc.high)return '';return (pc.low&&pc.low!==pc.high?money(pc.low)+' to '+money(pc.high):money(pc.high))+(pc.unit?' '+pc.unit:'')}
 function srcHtml(list){return list&&list.length?`<p class="sub srcs">Sources: ${list.map(s=>`<a href="${esc(s.uri)}" target="_blank" rel="noopener">${esc(s.title)}</a>`).join(' · ')}</p>`:''}
@@ -328,6 +331,7 @@ const recallsFor=id=>RC.split(S).open.filter(r=>r.id===id);
 const nRec=n=>n+(n===1?' recall':' recalls');
 const RCSENDS='It sends each car\'s make, model and year to NHTSA, and the kind of appliance to CPSC. Nothing else leaves your phone.';
 function recallNote(){const r=S.recalls,t=RC.targets(S);if(!t.ready.length&&!t.missing.length)return '';
+  if(!r.on&&VW)return '';
   if(!r.on)return `<div class="sect"><div class="note"><span><b>Any recalls?</b> Check your cars and appliances against the official US lists.</span> <button class="btn sm pri" data-act="recalls">Check for recalls</button></div></div>`;
   const o=RC.split(S).open,bad=o.some(x=>x.flag==='drive');
   if(!o.length)return `<p class="sub">${r.at?`No recalls waiting. Checked ${fmtD(r.at)}.`:'Recalls are not checked yet.'} <button class="linkbtn" data-act="recalls">Recalls</button></p>`;
@@ -366,7 +370,7 @@ async function recallRun(show){if(rcBusy)return;rcBusy=true;rcTried=Date.now();i
   catch(e){console.error(e);msg='Could not check: '+e.message}
   finally{rcBusy=false}
   if($('rcdlg')&&dlg.open)dRecalls();const a=document.activeElement;if(!(a&&a.matches('main input,main textarea,main select')))refresh();if(msg&&(show||!/^Could/.test(msg)))toast(msg)}
-function recallAuto(){if(navigator.onLine&&Date.now()-rcTried>36e5&&RC.due(S,todayS()))recallRun(false)}
+function recallAuto(){if(!VW&&navigator.onLine&&Date.now()-rcTried>36e5&&RC.due(S,todayS()))recallRun(false)}
 function recallSet(key,st){const r=S.recalls.list.find(x=>x.key===key);if(!r)return;r.st=st;save();render();dRecalls()}
 function recallFix(key){const r=S.recalls.list.find(x=>x.key===key);if(!r)return;const f={id:uid(),title:s_('Recall: '+r.title,80),priority:r.flag?'urgent':'soon',status:'open',targetType:r.type,targetId:r.id,vendorId:'',location:'',notes:s_(`${r.src} recall ${r.num}. ${r.type==='car'?(r.ota?'May come as a software update. ':'')+'Book it with the dealer or service center, usually free.':'Follow the notice: '+r.url} ${r.remedy}`,480),created:todayS(),done:''};
   S.fixes.push(f);r.fixId=f.id;S=norm(S);save();render();dFix(S.fixes.find(x=>x.id===f.id),false);toast('Added to your Fix list')}
@@ -465,7 +469,7 @@ function vSetup(){
   if(q.cars){h+=`</div><div id="carsbox">${(d.cars||[]).map((c,i)=>carFields(c,i)).join('')}</div><div class="row"><button class="btn" type="button" data-act="setupcar">+ Add a car</button></div>`}
   else{h+=q.f.map(([k,n,ty,o])=>ty==='sel'?`<label>${esc(n)}<select name="${k}">${o.map(([v,t])=>`<option value="${v}" ${d[k]===v?'selected':''}>${esc(t)}</option>`).join('')}</select></label>`:ty==='ck'?`<label class="ck"><input type="checkbox" name="${k}" ${d[k]?'checked':''}> ${esc(n)}</label>`:`<label>${esc(n)}<input name="${k}" value="${esc(d[k]||'')}" ${o&&o.im?`inputmode="${o.im}"`:''} ${o&&o.ph?`placeholder="${esc(o.ph)}"`:''} ${o&&o.req?'required':''}></label>`).join('')+`</div>`}
   h+=`<div class="row">${setupStep>0?'<button class="btn" type="button" data-act="setupback">Back</button>':''}<button class="btn pri">${setupStep<SQ.length-1?'Next':S.profile.setup?'Save':'Build my plan'}</button>${S.profile.setup?'<button class="btn" type="button" data-act="setupcancel">Cancel</button>':''}</div></form>`;
-  if(setupStep===0&&!S.profile.setup)h+=`<p class="sub">Moving from another phone? <button class="linkbtn" data-tab="settings">Restore a backup</button></p>`;
+  if(setupStep===0&&!S.profile.setup)h+=`<p class="sub">Moving from another phone? <button class="linkbtn" data-tab="settings">Restore a backup</button><br>Joining a home someone shared with you? <button class="linkbtn" data-act="join">Paste the invite</button></p>`;
   return h+`</div>`;
 }
 function carFields(c,i){return `<fieldset class="carf" data-i="${i}"><legend>Car ${i+1}${c.name?': '+esc(c.name):''}</legend><div class="grid">
@@ -505,7 +509,7 @@ function vHouse(){const p=S.profile,its=S.items.filter(i=>!i.retired),old=S.item
 function docBox(){if(busy)return `<div class="vstat" role="status">${esc(busy)}</div>`;
   if(docReview)return vDocReview();
   const ds=S.docs.slice().sort((a,b)=>(b.date||b.added)<(a.date||a.added)?-1:1);
-  return (gKey()?'':`<div class="note warn">Reading documents needs your Gemini key. <button class="btn sm" data-tab="settings">Add it in Settings</button></div>`)+(ds.length?`<div class="list">${ds.slice(0,12).map(d=>docRow(d,true)).join('')}</div>${ds.length>12?`<details><summary>All ${ds.length} documents</summary><div class="list">${ds.slice(12).map(d=>docRow(d,true)).join('')}</div></details>`:''}`:'<div class="empty">No documents yet.</div>')}
+  return (gKey()||VW?'':`<div class="note warn">Reading documents needs your Gemini key. <button class="btn sm" data-tab="settings">Add it in Settings</button></div>`)+(ds.length?`<div class="list">${ds.slice(0,12).map(d=>docRow(d,true)).join('')}</div>${ds.length>12?`<details><summary>All ${ds.length} documents</summary><div class="list">${ds.slice(12).map(d=>docRow(d,true)).join('')}</div></details>`:''}`:'<div class="empty">No documents yet.</div>')}
 function iRow(i){const n=P().filter(t=>t.targetId===i.id&&t.status!=='off');const nx=n.filter(t=>t.status!=='new').sort((a,b)=>a.due<b.due?-1:1)[0];
   return `<button class="item" data-act="item" data-id="${esc(i.id)}"><span class="bar ${i.retired?'off':''}"></span><span><span class="ti">${esc(itemName(i))}</span><span class="me">${i.brand||i.model?`<span>${esc([i.brand,i.model].filter(Boolean).join(' '))}</span>`:'<span class="sub">No details yet</span>'}${L.asDate(i.installed)?`<span>${esc(L.ageNote(i,todayS()).split('.')[0])}</span>`:''}${i.retired?'<span>Replaced '+fmtD(i.retired)+'</span>':nx?`<span>Next: ${esc(dueTxt(nx).replace(/^Due /,''))}</span>`:''}</span></span></button>`}
 function dItem(i,isNew){
@@ -513,7 +517,7 @@ function dItem(i,isNew){
   openDlg(`<h2>${isNew?'Add a system or appliance':esc(itemName(i))}</h2>
   ${!isNew&&recallsFor(i.id).length?`<p><button class="linkbtn" data-act="recalls">${nRec(recallsFor(i.id).length)} to check</button></p>`:''}
   ${!isNew&&age?`<p class="${/budget/.test(age)?'warnt':'sub'}">${esc(age)}</p>`:''}
-  ${gKey()?`<div class="row"><label class="btn ${isNew?'pri':''}" style="flex-direction:row">${i.photo?'Read a new label photo':'Snap the label'}<input type="file" accept="image/*" id="labelfile" data-id="${esc(i.id||'')}" hidden></label><span class="sub" id="labelst"></span></div>`:`<p class="sub">Add a Gemini key in Settings to fill this in from a photo of the label.</p>`}
+  ${gKey()?`<div class="row"><label class="btn ${isNew?'pri':''}" style="flex-direction:row">${i.photo?'Read a new label photo':'Snap the label'}<input type="file" accept="image/*" id="labelfile" data-id="${esc(i.id||'')}" hidden></label><span class="sub" id="labelst"></span></div>`:VW?'':`<p class="sub">Add a Gemini key in Settings to fill this in from a photo of the label.</p>`}
   ${i.photo?`<img data-photo="${esc(i.photo)}" class="thumb" alt="Label" hidden>`:''}
   <form data-form="item" data-id="${esc(i.id||'')}" class="sect"><div class="grid">
   <label>Kind<select name="cat">${Object.entries(L.CATS).map(([k,c])=>`<option value="${k}" ${i.cat===k?'selected':''}>${esc(c.name)}</option>`).join('')}</select></label>
@@ -667,7 +671,7 @@ function docsSect(type,id,label){const ds=docsFor(type,id);return `<div class="s
 async function fileKinds(d){const out=[];for(const f of d.files){const b=await getPhoto(f);out.push(b&&b.type==='application/pdf'?'pdf':'img')}return out}
 async function dDoc(id){const d=S.docs.find(x=>x.id===id);if(!d)return;const ks=await fileKinds(d);const l=d.logId&&S.log.find(x=>x.id===d.logId);
   openDlg(`<h2>${esc(d.title)}</h2><p class="sub">${esc(KIND[d.kind])}${d.date?' · '+fmtD(d.date):''} · ${esc(targetName(d.targetType,d.targetId))}</p>${d.notes?`<p>${esc(d.notes)}</p>`:''}
-  <div class="pages big">${d.files.map((f,i)=>ks[i]==='pdf'?`<a class="btn" data-file="${esc(f)}" target="_blank" rel="noopener" hidden>Open the PDF</a>`:`<img data-photo="${esc(f)}" alt="Page ${i+1}" hidden>`).join('')||'<span class="sub">No pages.</span>'}</div>
+  <div class="pages big">${d.files.map((f,i)=>ks[i]==='pdf'?`<a class="btn" data-file="${esc(f)}" target="_blank" rel="noopener" hidden>Open the PDF</a>`:`<img data-photo="${esc(f)}" alt="Page ${i+1}" hidden>`).join('')||'<span class="sub">No pages.</span>'}</div>${VW&&d.files.length?`<p class="sub">The pages themselves stay on the phone that shares this home.</p>`:''}
   ${l?`<p><button class="linkbtn" data-act="entry" data-id="${esc(l.id)}">Open the log entry: ${esc(l.title)}, ${fmtD(l.date)}</button></p>`:''}
   <form data-form="docedit" data-id="${esc(d.id)}" class="sect"><div class="grid"><label>Name<input name="title" required value="${esc(d.title)}"></label><label>Date<input name="date" type="date" value="${esc(d.date)}"></label>
   <label>Kind<select name="kind">${Object.entries(KIND).map(([k,n])=>`<option value="${k}" ${d.kind===k?'selected':''}>${n}</option>`).join('')}</select></label><label>For<select name="target">${targetOpts(d.targetType+':'+(d.targetId||''))}</select></label></div>
@@ -680,7 +684,7 @@ const blobUrl=b=>new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok(
 const BAKK='housecare-backup';
 function bakInfo(){try{return JSON.parse(localStorage.getItem(BAKK)||'{}')||{}}catch(e){return {}}}
 function setBak(o){try{localStorage.setItem(BAKK,JSON.stringify(Object.assign(bakInfo(),o)))}catch(e){}}
-function backupDue(){const b=bakInfo(),t=todayS();if(b.later&&b.later>t)return false;if(!S.log.length&&!S.docs.length&&!S.vendors.length&&!S.items.some(i=>i.brand||i.model||i.photo))return false;return !D.test(b.at||'')||L.days(b.at,t)>=30}
+function backupDue(){if(VW)return false;const b=bakInfo(),t=todayS();if(b.later&&b.later>t)return false;if(!S.log.length&&!S.docs.length&&!S.vendors.length&&!S.items.some(i=>i.brand||i.model||i.photo))return false;return !D.test(b.at||'')||L.days(b.at,t)>=30}
 function bakNote(){if(!backupDue())return '';const at=bakInfo().at;return `<div class="sect"><div class="note act"><b>${D.test(at||'')?'Your last backup was '+fmtD(at)+'.':'No backup yet.'}</b> Everything is on this phone only. Save a file to iCloud Drive in case the phone is lost.<div class="row"><button class="btn sm pri" data-act="backup">Save backup</button><button class="btn sm" data-act="baklater">Remind me in a week</button></div></div></div>`}
 async function backupNow(){toast('Making the backup...');flushNow();const parts=['{"app":"house-care","v":2,"at":'+JSON.stringify(new Date().toISOString())+',"data":'+JSON.stringify(S)+',"files":{'];let n=0,miss=0;
   for(const id of SC.fileIdsOf(S)){const b=await getPhoto(id);if(!b){miss++;continue}parts.push((n?',':'')+JSON.stringify(id)+':'+JSON.stringify(await blobUrl(b)));n++}
@@ -704,7 +708,7 @@ function vCars(){const t=todayS();
     <div class="row"><button class="btn sm" data-act="scan" data-type="car" data-id="${esc(c.id)}">Scan a service paper</button>${docsFor('car',c.id).length?`<span class="sub">${docsFor('car',c.id).length} documents. Tap Edit to see them.</span>`:''}</div>
     ${recallsFor(c.id).length?`<p><button class="linkbtn" data-act="recalls">${nRec(recallsFor(c.id).length)} to check</button></p>`:''}
     <h4>Coming up</h4>${list(up.length?up:ts.filter(x=>x.status!=='new').slice(0,3),'Nothing soon.')}
-    ${ts.some(needsHist)?`<p class="sub">${ts.filter(needsHist).length} tasks have no history. <button class="linkbtn" data-act="history">Fill in history</button></p>`:''}
+    ${!VW&&ts.some(needsHist)?`<p class="sub">${ts.filter(needsHist).length} tasks have no history. <button class="linkbtn" data-act="history">Fill in history</button></p>`:''}
     <p class="sub">Spent ${t.slice(0,4)}: ${money(S.log.filter(l=>l.targetType==='car'&&l.targetId===c.id&&l.date.startsWith(t.slice(0,4))).reduce((a,l)=>a+costOf(l),0))}</p></div>`}).join('')+`</div>`;
   return h}
 function dCar(c,isNew){openDlg(`<h2>${isNew?'Add a car':esc(carName(c))}</h2><form data-form="car" data-id="${esc(c.id||'')}" class="sect"><div class="grid">
@@ -768,19 +772,88 @@ function vSettings(){const k=gKey(),f=k?'':foundKey(),fi=feedInfo(),st=S.setting
   <form class="row" data-form="gkey"><input name="k" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Gemini API key" placeholder="${k?'Paste a new key to replace it':'Paste your Gemini API key'}" style="flex:1;min-width:200px"><button class="btn${k?'':' pri'}">Save key</button></form></div>
   </div><div>
   <div class="sect"><h2>Your home</h2><div class="row"><button class="btn" data-act="editprofile">Edit home details</button></div></div>
-  <div class="sect"><h2>Backup</h2><p class="sub">Everything is kept on this phone only. Save a backup file now and then (to Files or iCloud Drive). It holds your data, photos and documents, so it can be large.</p><p class="sub">Last backup: <b>${D.test(bakInfo().at||'')?fmtD(bakInfo().at):'none recorded on this phone'}</b>. Home reminds you once a month.</p><div class="row"><button class="btn" data-act="backup">Save backup file</button><label class="btn" style="flex-direction:row">Restore from file<input type="file" id="restore" accept=".json,application/json" hidden></label></div></div>
+  ${shareSect()}
+  <div class="sect"><h2>Backup</h2><p class="sub">Save a backup file now and then (to Files or iCloud Drive). It holds your data, photos and documents, so it can be large.</p><p class="sub">Last backup: <b>${D.test(bakInfo().at||'')?fmtD(bakInfo().at):'none recorded on this phone'}</b>. Home reminds you once a month.</p><div class="row"><button class="btn" data-act="backup">Save backup file</button><label class="btn" style="flex-direction:row">Restore from file<input type="file" id="restore" accept=".json,application/json" hidden></label></div></div>
   <div class="sect"><h2>Add to your iPhone</h2><p class="sub">In Safari, tap Share, then Add to Home Screen. House Care then opens like an app and works offline.</p></div>
   <div class="sect"><h2>Start over</h2><button class="btn bad" data-act="wipe">Erase everything on this phone</button></div></div></div>`}
 
 /* ---------- calendar feed ---------- */
 let feedTimer=null;
 // Coming back to the app refreshes a calendar that was last sent over 6 hours ago.
-function feedStale(){const fi=feedInfo();if(fi&&fi.gist&&Date.now()-(fi.at||0)>216e5)feedSoon()}
-function feedSoon(){const fi=feedInfo();if(!fi||!fi.gist)return;clearTimeout(feedTimer);feedTimer=setTimeout(pushFeedNow,4000)}
+function feedStale(){if(VW)return;const fi=feedInfo();if(fi&&fi.gist&&Date.now()-(fi.at||0)>216e5)feedSoon()}
+function feedSoon(){if(VW)return;const fi=feedInfo();if(!fi||!fi.gist)return;clearTimeout(feedTimer);feedTimer=setTimeout(pushFeedNow,4000)}
 function feedText(){return IC.feed({tasks:P(),appts:S.appts,today:todayS(),remindAt:S.settings.remindAt,digestDay:S.settings.digestDay,digestAt:S.settings.digestAt,nameOf:a=>vendorName(a.vendorId),notes:feedNotes()})}
 async function pushFeedNow(){const fi=feedInfo()||{};let tok='';try{tok=localStorage.getItem(TOKK)||''}catch(e){}if(!tok)return;
   try{const r=await IC.pushFeed(fetch.bind(window),tok,fi.gist||'',feedText());const n={gist:r.gist||fi.gist,owner:r.owner||fi.owner,at:Date.now()};localStorage.setItem(FEEDK,JSON.stringify(n));if(tab==='settings')render();return true}
   catch(e){fi.err=e.message;try{localStorage.setItem(FEEDK,JSON.stringify(fi))}catch(x){}if(tab==='settings')render();toast(e.message);return false}}
+
+/* ---------- sharing, view only (v10) ---------- */
+const SHK='housecare-share',VK='housecare-view',VIEWONLY='You can look, but only the owner can change this home.';
+// Only these buttons work in view only. Anything new is refused until it is listed here.
+const VIEWOK=new Set(['close','task','pf','cy','csv','digest','share','ics1','ics2','ics90','entry','doc','item','fix','appt','car','vendor','recalls','wk','wkswap','wkshare','vrefresh','vleave','shcopy','join']);
+function shInfo(){try{const o=JSON.parse(localStorage.getItem(SHK)||'null');return o&&o.gist&&o.key?o:null}catch(e){return null}}
+const shSet=o=>{try{localStorage.setItem(SHK,JSON.stringify(o))}catch(e){}};
+const when=t=>t?new Date(t).toLocaleString('en-US',{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}):'';
+async function copyTxt(t){try{await navigator.clipboard.writeText(t);toast('Invite copied')}catch(e){prompt('Copy the invite:',t)}}
+let shTimer=null,shBusy=false;
+// Every change marks the shared copy as behind. It is sent a few seconds later, or the next time the app is open and online.
+function shareSoon(){const i=shInfo();if(!i)return;if(!i.pend)shSet(Object.assign(i,{pend:true}));clearTimeout(shTimer);shTimer=setTimeout(sharePush,5000)}
+async function sharePush(){const i=shInfo();let tok='';try{tok=localStorage.getItem(TOKK)||''}catch(e){}if(!i||VW)return false;if(!tok){shSet(Object.assign(i,{err:'The GitHub token is missing. Stop sharing, then turn it on again.'}));return false}
+  if(shBusy){shareSoon();return false}shBusy=true;const rev=S.rev,at=new Date().toISOString();let ok=false;
+  try{await SH.push(fetch.bind(window),tok,i.gist,i.key,S,at);const n=shInfo();if(n&&n.gist===i.gist)shSet(Object.assign(n,{at,err:'',pend:S.rev!==rev}));ok=true}
+  catch(e){const n=shInfo();if(n)shSet(Object.assign(n,{err:e.message}))}
+  finally{shBusy=false}
+  if(tab==='settings'&&!dlg.open)refresh();return ok}
+async function shareOn(tok){if(shBusy)return;shBusy=true;toast('Turning on sharing...');
+  try{const key=SH.newKey(),at=new Date().toISOString(),gist=await SH.push(fetch.bind(window),tok,'',key,S,at);localStorage.setItem(TOKK,tok);shSet({gist,key,at,err:'',pend:false})}
+  catch(e){return toast(e.message)}finally{shBusy=false}
+  render();shareInvite()}
+async function shareStop(){const i=shInfo();if(!i)return true;let tok='';try{tok=localStorage.getItem(TOKK)||''}catch(e){}clearTimeout(shTimer);
+  try{await SH.remove(fetch.bind(window),tok,i.gist)}catch(e){toast(e.message);return false}
+  try{localStorage.removeItem(SHK);if(!feedInfo())localStorage.removeItem(TOKK)}catch(e){}return true}
+async function shareOff(){if(!confirm('Stop sharing? The shared copy is deleted from GitHub, and the other phone can no longer open this home. The old invite stops working.'))return;if(await shareStop()){render();toast('Sharing is off')}}
+function shareInvite(){const i=shInfo();if(!i)return;const u=SH.invite(location.href,i.gist,i.key);
+  openDlg(`<h2>Invite someone to view</h2><p>Send this to one person you trust. Anyone who has it can see this home, costs and vendor phone numbers included, but can't change anything.</p><textarea rows="4" readonly aria-label="Invite link">${esc(u)}</textarea>
+  <div class="row">${navigator.share?`<button class="btn pri" data-act="share" data-t="${esc('See our home in House Care: '+u)}">Send it</button>`:''}<button class="btn ${navigator.share?'':'pri'}" data-act="shcopy">Copy it</button></div>
+  <h3>On their iPhone</h3><ol><li>Open the link in Safari to see the home.</li><li>To keep it as an app, tap Share, then Add to Home Screen.</li><li>Open House Care from the Home Screen, tap <b>Paste the invite</b>, and paste the same link once.</li></ol><div class="row end"><button class="btn" data-act="close">Done</button></div>`)}
+function shareSect(){const i=shInfo();let tok='';try{tok=localStorage.getItem(TOKK)||''}catch(e){}
+  if(i)return `<div class="sect"><h2>Share this home</h2><p class="sub">On, view only. ${i.at?'Last sent '+when(i.at)+'. ':''}${i.pend?'Newer changes go out when the app is open and online. ':''}Photos and scanned pages stay on this phone.${i.err?` <span class="warnt">Last try failed: ${esc(i.err)}</span>`:''}</p><div class="row"><button class="btn pri" data-act="shinvite">Send the invite</button><button class="btn" data-act="shnow">Send changes now</button><button class="btn bad" data-act="shoff">Stop sharing</button></div></div>`;
+  return `<div class="sect"><h2>Share this home</h2><p class="sub">Let someone else see the plan, repairs, appointments, history and costs on their own phone. They can look but not change anything. Your data is encrypted on this phone and kept in a private file on your GitHub; only your invite opens it. Photos and scanned pages stay here.</p>
+  ${tok?'<div class="row"><button class="btn pri" data-act="shon">Turn on sharing</button></div>':`<p class="sub">It needs a GitHub token with only the <b>gist</b> permission: <a href="https://github.com/settings/tokens/new?scopes=gist&description=House%20Care" target="_blank" rel="noopener">open GitHub</a>.</p><form class="row" data-form="shtok"><input name="t" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Paste the GitHub token" aria-label="GitHub token for sharing" style="flex:1;min-width:200px"><button class="btn pri">Turn on sharing</button></form>`}
+  <p class="sub">Did someone share a home with you? <button class="linkbtn" data-act="join">Paste the invite</button></p></div>`}
+
+// The phone that looks. It keeps its last copy, so it opens offline too.
+let vBusy=false,vTried=0;
+const vStore=()=>{try{localStorage.setItem(VK,JSON.stringify(VW))}catch(e){}};
+function loadView(){try{const o=JSON.parse(localStorage.getItem(VK)||'null');if(o&&o.gist&&o.key&&(o.data||o.ended)){VW=o;S=o.data?norm(o.data):BLANK();planCache=null}}catch(e){}}
+function viewLeave(){VW=null;try{localStorage.removeItem(VK)}catch(e){}S=BLANK();planCache=null;lastRaw=null;loadLocal();if(dlg.open)closeDlg();setTab('home');toast('You left the shared home')}
+function dJoin(code){openDlg(`<h2>View a shared home</h2><p>Paste the invite link you were sent. You can look at everything, but only the owner can change it.</p>${!VW&&(S.profile.setup||S.log.length)?'<p class="sub">The home already on this phone is kept. You get it back when you leave the shared one.</p>':''}<form data-form="join" class="sect"><label>Invite<textarea name="i" rows="4" required autocapitalize="off" spellcheck="false" placeholder="https://...#join=...">${esc(code)}</textarea></label><div class="row"><button class="btn pri">Open the home</button><button class="btn" type="button" data-act="close">Cancel</button></div></form>`)}
+async function joinHome(text){const i=SH.readInvite(text);if(!i)return toast('That is not a whole invite. Copy the full link and try again.');const own=shInfo();if(own&&own.gist===i.gist)return toast('This is your own invite. Open it on the other phone.');
+  toast('Opening...');let d;try{d=await SH.pull(fetch.bind(window),i.gist,i.key)}catch(e){return toast(e.message)}
+  flushNow();VW={gist:i.gist,key:i.key,at:d.at||'',got:Date.now(),data:d.data,err:''};S=norm(d.data);planCache=null;setupDraft=null;editing=false;docReview=null;vStore();closeDlg();setTab('home');toast('You are viewing the shared home')}
+async function viewPull(show){if(!VW||vBusy)return;vBusy=true;vTried=Date.now();const me=VW;
+  try{const d=await SH.pull(fetch.bind(window),me.gist,me.key);if(VW!==me)return;const nw=d.at!==me.at;Object.assign(VW,{at:d.at||'',got:Date.now(),data:d.data,err:'',ended:false});S=norm(d.data);planCache=null;vStore();if(show)toast(nw?'Updated':'Already up to date')}
+  catch(e){if(VW!==me)return;VW.err=e.message;if(e.gone){VW.ended=true;VW.data=null;S=BLANK();planCache=null;if(dlg.open)closeDlg()}vStore();if(show)toast(e.message)}
+  finally{vBusy=false}
+  refresh()}
+// Coming back to the app: the owner's phone sends what is waiting, the other one looks for changes, at most every 2 minutes.
+function shareTick(){if(!navigator.onLine)return;if(VW){if(Date.now()-vTried>12e4)viewPull(false);return}const i=shInfo();if(i&&i.pend)shareSoon()}
+function viewBar(){if(!VW)return '';if(VW.ended)return `<div class="sect"><div class="note warn">Sharing was turned off for this home, so it was removed from this phone.</div><div class="row"><button class="btn pri" data-act="join">Paste a new invite</button><button class="btn" data-act="vleave">Leave</button></div></div>`;
+  return `<p class="sub vbar"><b>Shared with you, view only.</b> Updated ${when(VW.at)}. <button class="linkbtn" data-act="vrefresh">Check now</button>${VW.err?` <span class="warnt">${esc(VW.err)}</span>`:''}</p>`}
+function vShared(){const app=matchMedia('(display-mode: standalone)').matches||navigator.standalone;
+  return `<div class="sect"><h2>Shared home</h2><p class="sub">You are looking at a home someone shared with you. Changes on their phone show up here when you open the app. Photos and scanned pages stay on their phone.</p><div class="row"><button class="btn pri" data-act="vrefresh">Check for changes</button><button class="btn bad" data-act="vleave">Leave this home</button></div></div>
+  ${app?'':'<div class="sect"><h2>Keep it as an app</h2><ol><li>Copy the invite: <button class="btn sm" data-act="shcopy">Copy it</button></li><li>In Safari, tap Share, then Add to Home Screen.</li><li>Open House Care from the Home Screen, tap <b>Paste the invite</b>, and paste it once.</li></ol></div>'}
+  <div class="sect"><h2>Calendar</h2><p class="sub">Put the next 90 days of this home in your calendar. This is a one-time copy and does not update.</p><div class="row"><button class="btn" data-act="ics90">Add the next 90 days</button></div></div>`}
+// View only: take away everything that would change something. The click and submit handlers refuse those too.
+function lockView(root){if(!VW)return;root.querySelectorAll('[data-act=scan]+.sub').forEach(x=>x.remove());
+  root.querySelectorAll('button[data-act],label [data-act]').forEach(b=>{if(!VIEWOK.has(b.dataset.act)&&b.tagName==='BUTTON')b.remove()});
+  root.querySelectorAll('input[data-wk]').forEach(i=>i.remove());root.querySelectorAll('form[data-form]:not([data-form=join]) [data-act=close]').forEach(b=>{b.textContent='Close'});
+  root.querySelectorAll('.tasks').forEach(f=>{if(!f.querySelector(':checked'))return f.remove();f.querySelectorAll('.ck').forEach(l=>{if(!l.querySelector(':checked'))l.remove()})});
+  root.querySelectorAll('input[type=file]').forEach(i=>(i.closest('label')||i).remove());root.querySelectorAll('form[data-form]').forEach(f=>{const k=f.dataset.form;if(k==='join')return;if(['tset','miles','say'].includes(k))return f.remove();
+    f.querySelectorAll('input,select,textarea').forEach(x=>{x.disabled=true;x.placeholder=''});f.querySelectorAll('button:not([type=button])').forEach(x=>x.remove())});
+  root.querySelectorAll('.row').forEach(r=>{if(!r.children.length&&!r.textContent.trim())r.remove()})}
+function hashJoin(){const m=/^#join=/.test(location.hash)&&location.hash;if(!m)return;try{history.replaceState(null,'',location.pathname+location.search+'#home')}catch(e){}if(SH.readInvite(m))dJoin(location.origin+location.pathname+m);else toast('That invite link is not complete. Ask for it again.')}
+addEventListener('hashchange',hashJoin);
 
 /* ---------- voice ---------- */
 const voiceOK=()=>!!(window.SpeechRecognition||window.webkitSpeechRecognition);
@@ -840,7 +913,7 @@ function keepFix(){const f=dlg.open&&dlgTouched&&dlgb.querySelector('form[data-f
 const saving=new WeakSet();
 document.addEventListener('submit',async ev=>{const f=ev.target;if(!f.dataset.form)return;ev.preventDefault();if(saving.has(f))return;saving.add(f);const was=dlgTouched;dlgTouched=false;
   try{await onSubmit(ev)}finally{saving.delete(f);if(f.isConnected&&dlg.contains(f))dlgTouched=was}});
-async function onSubmit(ev){const f=ev.target,k=f.dataset.form,fd=new FormData(f),t=todayS();
+async function onSubmit(ev){const f=ev.target,k=f.dataset.form;if(VW&&k!=='join')return toast(VIEWONLY);const fd=new FormData(f),t=todayS();
   if(k==='setup'){readSetup(f);if(setupStep<SQ.length-1){setupStep++;render();scrollTo(0,0)}else finishSetup();return}
   if(k==='entry'){const d=readEntry(f);if(!d.title)return toast('Say what was done');if(['parts','labor','cost','miles'].some(n=>f[n]&&String(f[n].value).trim()&&!/^\$?\s*[\d,]*\.?\d+$/.test(String(f[n].value).trim())))return toast('Amounts and miles need to be numbers');const ex=S.log.find(l=>l.id===f.dataset.id);
     // With no reading typed, a guess is kept apart: it spaces the next visit but is never shown as the odometer.
@@ -878,6 +951,8 @@ async function onSubmit(ev){const f=ev.target,k=f.dataset.form,fd=new FormData(f
     S.custom.push({id:uid(),title:String(fd.get('title')).trim(),area:'Custom',target:tg[0]==='house'?'house':tg[1],every:[n,String(fd.get('u'))],on:bm&&L.stepDue('2026-01-01',[n,String(fd.get('u'))])>='2026-12-01'?[[bm,1]]:null,mi:Math.round(num(fd.get('mi'))),who:String(fd.get('who')||'DIY'),how:String(fd.get('how')||'').trim(),vendorId:''});S=norm(S);save();closeDlg();render();return toast('Task added')}
   if(k==='say'){const tx=String(fd.get('t')||'').trim();if(rec){try{rec.stop()}catch(e){}}if(!tx)return toast('Say or type something first');return fromVoice(tx)}
   if(k==='rem'){S.settings.remindAt=String(fd.get('at')||'08:00');S.settings.digestDay=+fd.get('dd');S.settings.digestAt=String(fd.get('dt')||'18:00');S=norm(S);save();render();return toast('Saved')}
+  if(k==='join')return joinHome(String(fd.get('i')||''));
+  if(k==='shtok'){const v=String(fd.get('t')||'').trim();if(!IC.looksLikeToken(v))return toast('That does not look like a GitHub token. It starts with ghp_ or github_pat_.');return shareOn(v)}
   if(k==='gkey'){const v=String(fd.get('k')||'').trim();if(!AI.looksLikeKey(v))return toast('That does not look like a Gemini key. It starts with AIza or AQ.');try{localStorage.setItem(KEYK,v)}catch(e){}render();return toast('Gemini key saved')}
   if(k==='feed'){const v=String(fd.get('t')||'').trim();if(!IC.looksLikeToken(v))return toast('That does not look like a GitHub token. It starts with ghp_ or github_pat_.');try{localStorage.setItem(TOKK,v);localStorage.setItem(FEEDK,JSON.stringify({}))}catch(e){}toast('Making your calendar...');if(await pushFeedNow())toast('Calendar ready. Tap Subscribe in Calendar.');else{try{localStorage.removeItem(FEEDK)}catch(e){}}render();return}
 }
@@ -887,6 +962,7 @@ document.addEventListener('click',async ev=>{const b=ev.target.closest('[data-ta
   if(['etarget','hq','sctarget'].includes(a))return;
   if(b.tagName==='A')return;
   ev.preventDefault();
+  if(VW&&!VIEWOK.has(a))return toast(VIEWONLY);
   if(['qpick','qscan','qnew','quote','fixdone','doc'].includes(a))keepFix();
   switch(a){
   case 'close':return closeDlg();
@@ -921,6 +997,14 @@ document.addEventListener('click',async ev=>{const b=ev.target.closest('[data-ta
   case 'edel':{const l=S.log.find(x=>x.id===id);if(!l||!confirm('Delete this log entry?'))return;S.log=S.log.filter(x=>x!==l);dropPhoto(l.photo);save();closeDlg();return render()}
   case 'newfix':return dFix({priority:'soon',status:'open'},true);
   case 'fix':{const f=S.fixes.find(x=>x.id===id);return f&&dFix(f,false)}
+  case 'join':return dJoin('');
+  case 'shon':{let v='';try{v=localStorage.getItem(TOKK)||''}catch(e){}return shareOn(v)}
+  case 'shinvite':return shareInvite();
+  case 'shcopy':return copyTxt(VW?SH.invite(location.href,VW.gist,VW.key):SH.invite(location.href,shInfo().gist,shInfo().key));
+  case 'shnow':toast('Sending...');if(await sharePush())toast('The shared copy is up to date');else toast((shInfo()||{}).err||'Could not send it');return;
+  case 'shoff':return shareOff();
+  case 'vrefresh':toast('Checking...');return viewPull(true);
+  case 'vleave':if(!confirm('Stop viewing this shared home on this phone? You need the invite to open it again.'))return;return viewLeave();
   case 'recalls':return dRecalls();
   case 'rcgo':return recallRun(true);
   case 'rcoff':S.recalls.on=false;save();render();closeDlg();return toast('Recall checks are off');
@@ -975,22 +1059,22 @@ document.addEventListener('click',async ev=>{const b=ev.target.closest('[data-ta
   case 'voice':return dVoice();
   case 'listen':return listen();
   case 'feednow':toast('Sending...');if(await pushFeedNow())toast('Calendar updated');return;
-  case 'feedoff':if(!confirm('Turn off the calendar? The House Care calendar on your phone stops updating. You can delete it in the Calendar app.'))return;try{localStorage.removeItem(FEEDK);localStorage.removeItem(TOKK)}catch(e){}return render();
+  case 'feedoff':if(!confirm('Turn off the calendar? The House Care calendar on your phone stops updating. You can delete it in the Calendar app.'))return;try{localStorage.removeItem(FEEDK);if(!shInfo())localStorage.removeItem(TOKK)}catch(e){}return render();
   case 'keyuse':{const f=foundKey();if(f)try{localStorage.setItem(KEYK,f)}catch(e){}toast('Gemini key saved');return render()}
   case 'keydel':try{localStorage.removeItem(KEYK)}catch(e){}return render();
   case 'keytest':b.textContent='Testing...';fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=1',{headers:{'x-goog-api-key':gKey()}}).then(r=>toast(r.ok?'The key works':r.status===429?'The key works, but the free limit is used up for now':'Google did not accept this key')).catch(()=>toast('Could not reach Google')).finally(()=>{b.textContent='Test it'});return;
   case 'backup':return backupNow();
   case 'baklater':setBak({later:L.addD(t,7)});return render();
-  case 'wipe':if(!confirm('Erase everything House Care saved on this phone, including photos, your Gemini key and the calendar link? Save a backup first if you might want it.'))return;if(!confirm('Really erase it all?'))return;S=BLANK();clearTimeout(feedTimer);try{Object.keys(localStorage).filter(x=>x.startsWith('housecare')).forEach(x=>localStorage.removeItem(x))}catch(e){}try{const db=await pdb();db.transaction('photos','readwrite').objectStore('photos').clear()}catch(e){}setupDraft=null;setupStep=0;save();return setTab('home');
+  case 'wipe':if(!confirm('Erase everything House Care saved on this phone, including photos, your Gemini key and the calendar link? Save a backup first if you might want it.'))return;if(!confirm('Really erase it all?'))return;if(shInfo()&&!await shareStop())return toast('The shared copy could not be removed, so nothing was erased. Check your connection and try again.');S=BLANK();clearTimeout(feedTimer);try{Object.keys(localStorage).filter(x=>x.startsWith('housecare')).forEach(x=>localStorage.removeItem(x))}catch(e){}try{const db=await pdb();db.transaction('photos','readwrite').objectStore('photos').clear()}catch(e){}setupDraft=null;setupStep=0;save();return setTab('home');
   }
 });
 let sgList=null;
 $('fab').addEventListener('click',e=>{e.stopPropagation();dVoice()},true);
 
 /* ---------- start ---------- */
-loadLocal();safeRender();
+loadLocal();loadView();safeRender();hashJoin();
 try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist().catch(()=>{})}catch(e){}
 if('serviceWorker' in navigator){try{navigator.serviceWorker.register('sw.js').then(r=>{try{r.update()}catch(e){}}).catch(()=>{})}catch(e){}}
-checkUpdate();feedSoon();recallAuto();
+checkUpdate();feedSoon();recallAuto();shareTick();
 window.__hc={get S(){return S},set S(v){S=norm(v);render()},P,render};
 }
