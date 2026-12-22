@@ -147,3 +147,10 @@ nav .in{mask-image:linear-gradient(90deg,#000 calc(100% - 28px),transparent);-we
 .wkrow{border-bottom:1px solid var(--line);padding:8px 0;gap:10px;align-items:center;flex-wrap:nowrap}
 .wkrow .ck{flex:1}
 .wkrow .btn{flex:none}
+
+.qwrap{overflow-x:auto;margin:8px 0}
+.qt{border-collapse:collapse;font-size:14px;width:100%}
+.qt th,.qt td{text-align:left;vertical-align:top;padding:8px 10px 8px 0;border-bottom:1px solid var(--line);min-width:112px}
+.qt th[scope=row],.qt thead td{min-width:64px;color:var(--mute);font-weight:500}
+.qt ul{margin:0;padding-left:16px}
+.qb{display:flex;flex-direction:column;gap:6px;align-items:flex-start}
