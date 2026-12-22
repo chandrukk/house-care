@@ -5,7 +5,7 @@
    Everything here is pure and runs in node (tests/scan.test.js). */
 (function (root) {
   const L = root.HCLib || (typeof require === 'function' ? require('./library.js') : null);
-  const KINDS = { receipt: 'Receipt', invoice: 'Invoice', service: 'Service report', warranty: 'Warranty', manual: 'Manual', inspection: 'Inspection report', car: 'Car service', other: 'Document' };
+  const KINDS = { receipt: 'Receipt', invoice: 'Invoice', quote: 'Quote', service: 'Service report', warranty: 'Warranty', manual: 'Manual', inspection: 'Inspection report', car: 'Car service', other: 'Document' };
   const str = (v, n) => String(v == null ? '' : v).trim().replace(/\s+/g, ' ').slice(0, n || 120);
   const num = (v) => { const n = typeof v === 'number' ? v : parseFloat(String(v == null ? '' : v).replace(/[$,~]/g, '')); return Number.isFinite(n) ? n : 0; };
   const money = (v) => { const n = num(v); return n > 0 && n < 1e7 ? Math.round(n * 100) / 100 : 0; };
@@ -22,7 +22,7 @@
   const SCHEMA = () => ({
     type: 'OBJECT',
     properties: {
-      kind: { type: 'STRING', enum: Object.keys(KINDS), description: 'receipt = a purchase; invoice = a bill for work done; service = a technician\'s visit report; car = any car service or repair paper' },
+      kind: { type: 'STRING', enum: Object.keys(KINDS), description: 'receipt = a purchase; invoice = a bill for work done; quote = an estimate, proposal or bid for work NOT done yet; service = a technician\'s visit report; car = any car service or repair paper' },
       title: { type: 'STRING', description: 'Short plain name, like "Furnace tune-up" or "New Samsung washer"' },
       summary: { type: 'STRING', description: 'One plain sentence on what the document says' },
       date: { type: 'STRING', description: 'Date of the purchase, visit or document, YYYY-MM-DD' },
@@ -51,6 +51,7 @@
         },
       },
       warranty: { type: 'OBJECT', properties: { purchase_date: { type: 'STRING' }, price: { type: 'NUMBER' }, months: { type: 'NUMBER', description: 'Length of the warranty in months' }, end_date: { type: 'STRING' }, covers: { type: 'STRING' } } },
+      quote: { type: 'OBJECT', description: 'Quotes only', properties: { valid_until: { type: 'STRING', description: 'YYYY-MM-DD when the offer ends' }, valid_days: { type: 'NUMBER', description: 'When it says "good for 30 days"' }, excludes: { type: 'ARRAY', description: 'What it says is not included or costs extra', items: { type: 'STRING' } }, guarantee: { type: 'STRING', description: 'Warranty offered on the work, short' } } },
       profile: { type: 'OBJECT', description: 'Inspection reports only: facts about the house', properties: { built: { type: 'STRING' }, beds: { type: 'STRING' }, baths: { type: 'STRING' }, sqft: { type: 'STRING' }, roof: { type: 'STRING' } } },
       items: { type: 'ARRAY', description: 'Inspection reports only: each system or appliance named', items: { type: 'OBJECT', properties: { category: { type: 'STRING', enum: cats() }, name: { type: 'STRING' }, brand: { type: 'STRING' }, model: { type: 'STRING' }, installed: { type: 'STRING' }, location: { type: 'STRING' }, condition: { type: 'STRING' } }, required: ['category'] } },
       history: { type: 'ARRAY', description: 'Inspection reports only: past work with a date', items: { type: 'OBJECT', properties: { date: { type: 'STRING' }, title: { type: 'STRING' }, cost: { type: 'NUMBER' }, vendor: { type: 'STRING' }, phone: { type: 'STRING' }, category: { type: 'STRING', enum: cats() } }, required: ['date', 'title'] } },
@@ -63,9 +64,11 @@
     return ['You read home and car documents for a home maintenance app: receipts, invoices, technician reports, warranty cards, owner\'s manuals, home inspection reports and car service invoices. The pages may be several photos of one document.',
       'Today is ' + ctx.today + '.' + (ctx.zip ? ' The home is in ZIP ' + ctx.zip + '.' : ''),
       ctx.about ? 'The owner says this is about: ' + ctx.about + '.' : '',
+      ctx.quote ? 'The owner says this is a quote for work that has not been done.' : '',
       known ? 'The owner\'s appliances, systems and cars:\n' + known : '',
       '- subject: the one item or car it is about. Copy brand, model, serial and VIN exactly as printed. Do not guess characters you cannot read.',
       '- work: what was done on this visit. total, parts and labor in US dollars.',
+      '- An estimate, proposal or bid is a quote: put the jobs it covers in work, the full price in total, and fill quote. Nothing in it has been done yet.',
       '- next: every recommendation for later, like "replace the anode rod next year", "next oil change at 45,000 miles", "change the filter every 3 months". For a manual, list the maker\'s routine maintenance with how often.',
       '- warranty: from a receipt or warranty card, the purchase date, price and how long it is covered.',
       '- profile, items, history and issues are only for home inspection reports; leave them empty otherwise.',
@@ -102,11 +105,13 @@
     const months = Math.round(num(w.months));
     let end = okDay(w.end_date); if (!end && bought && months > 0 && months <= 600) end = L.addM(bought, months);
     const warranty = end || bought ? { bought, price: money(w.price), months: months > 0 ? months : 0, end, covers: str(w.covers, 120) } : null;
+    const q = o.quote && typeof o.quote === 'object' ? o.quote : {}, qd = Math.round(num(q.valid_days));
+    const quote = kind === 'quote' || o.quote ? { until: okDay(q.valid_until) || (kind === 'quote' && qd > 0 && qd <= 730 ? L.addD(base, qd) : ''), excludes: (Array.isArray(q.excludes) ? q.excludes : []).map((x) => str(x, 100)).filter(Boolean).slice(0, 8), guarantee: str(q.guarantee, 120) } : { until: '', excludes: [], guarantee: '' };
     let odo = Math.round(num(o.odometer)); if (!(odo > 0 && odo < 1e6)) odo = 0;
     return {
       kind, title: str(o.title, 80) || KINDS[kind], summary: str(o.summary, 300), date, vendor: { name: str(v.name, 60), phone: str(v.phone, 30).replace(/[^0-9+()\-. ]/g, '') },
       total: money(o.total), parts: money(o.parts), labor: money(o.labor), odometer: odo, subject,
-      work: (Array.isArray(o.work) ? o.work : []).map((x) => str(x, 100)).filter(Boolean).slice(0, 12), next, warranty,
+      work: (Array.isArray(o.work) ? o.work : []).map((x) => str(x, 100)).filter(Boolean).slice(0, 12), next, warranty, quote,
     };
   }
 
@@ -180,6 +185,14 @@
     });
   }
 
+  // Quotes for one repair, cheapest first. lowest: the cheapest that has not expired, when there is something to compare.
+  function rankQuotes(quotes, today) {
+    const r = (quotes || []).map((q) => ({ q, expired: !!q.until && q.until < today })).sort((a, b) => (a.q.total || 1e12) - (b.q.total || 1e12));
+    const priced = r.filter((x) => x.q.total > 0 && !x.expired);
+    r.forEach((x) => { x.lowest = priced.length > 1 && x === priced[0] && priced[1].q.total > priced[0].q.total; x.more = priced.length > 1 && priced.includes(x) ? x.q.total - priced[0].q.total : 0; });
+    return r;
+  }
+
   // A backup file that carries photos and documents: {id: data URL}. Pure parts for node tests.
   const fileIdsOf = (S) => {
     const ids = new Set();
@@ -196,6 +209,6 @@
     return { mime, b64: m[3] };
   }
 
-  const api = { KINDS, SCHEMA, scanBody, toScan, matchTarget, nextActions, fileIdsOf, dataUrlParts, parseJson };
+  const api = { KINDS, SCHEMA, scanBody, toScan, matchTarget, nextActions, rankQuotes, fileIdsOf, dataUrlParts, parseJson };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.HCScan = api;
 })(typeof self !== 'undefined' ? self : this);

@@ -77,5 +77,5 @@ assert.strictEqual(SC.dataUrlParts('data:text/html;base64,PHNjcmlwdD4='), null);
 // The request: every page goes in, plus the owner's list.
 const body = SC.scanBody([{ b64: 'AAA', mime: 'image/jpeg' }, { b64: 'BBB', mime: 'image/jpeg' }, { text: 'Invoice 12' }], { today: T, known: ['Water heater (Rheem)'] });
 const parts = body.contents[0].parts;
-assert.strictEqual(parts.length, 4); assert.ok(parts[2].text.includes('Invoice 12')); assert.ok(parts[3].text.includes('- Water heater (Rheem)')); assert.strictEqual(body.generationConfig.responseSchema.properties.kind.enum.length, 8); n++;
+assert.strictEqual(parts.length, 4); assert.ok(parts[2].text.includes('Invoice 12')); assert.ok(parts[3].text.includes('- Water heater (Rheem)')); assert.strictEqual(body.generationConfig.responseSchema.properties.kind.enum.length, 9); n++;
 console.log('scan: ' + n + ' checks passed');

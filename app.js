@@ -1,5 +1,5 @@
 {
-const APP_VERSION='2026-12-22 (v6)';
+const APP_VERSION='2026-12-22 (v7)';
 const TZ='America/New_York';
 const L=HCLib,V=HCVoice,AI=HCAI,IC=HCIcs,SC=HCScan,WK=HCWeekend;
 const TABS=[['home','Home'],['plan','Plan'],['house','House'],['cars','Cars'],['log','Log'],['vendors','Vendors'],['costs','Costs'],['settings','Settings']];
@@ -19,7 +19,7 @@ const $=id=>document.getElementById(id);
 const main=$('main'),dlg=$('dlg'),dlgb=$('dlgbody');
 
 /* ---------- state ---------- */
-const BLANK=()=>({v:1,profile:{setup:false},items:[],cars:[],log:[],vendors:[],appts:[],fixes:[],docs:[],tasks:{},custom:[],settings:{remindAt:'08:00',digestDay:0,digestAt:'18:00'},rev:0});
+const BLANK=()=>({v:1,profile:{setup:false},items:[],cars:[],log:[],vendors:[],appts:[],fixes:[],quotes:[],docs:[],tasks:{},custom:[],settings:{remindAt:'08:00',digestDay:0,digestAt:'18:00'},rev:0});
 let editing=false,S=BLANK(),loadErr='',tab='home',planFilter='all',costYear=todayS().slice(0,4),setupStep=0,setupDraft=null,docReview=null,busy='';
 try{const h=location.hash.slice(1);if(TABS.some(t=>t[0]===h))tab=h}catch(e){}
 const KEY='housecare',KEYK='housecare-gemini-key',TOKK='housecare-gh-token',FEEDK='housecare-feed';
@@ -36,6 +36,8 @@ function norm(x){
   o.vendors=arr(o.vendors).map(v=>({id:id_(v.id)||uid(),name:s_(v.name,60),trade:own(TRADES,v.trade)?v.trade:'other',phone:s_(v.phone,30),email:s_(v.email,80),notes:s_(v.notes,500)}));
   o.appts=arr(o.appts).filter(a=>D.test(a.date||'')).map(a=>({id:id_(a.id)||uid(),date:a.date,time:T.test(a.time||'')?a.time:'',title:s_(a.title,100),vendorId:id_(a.vendorId),notes:s_(a.notes,500),done:!!a.done}));
   o.fixes=arr(o.fixes).map(f=>({id:id_(f.id)||uid(),title:s_(f.title,120),priority:['urgent','soon','later','normal'].includes(f.priority)?f.priority:'soon',status:['open','scheduled','done'].includes(f.status)?f.status:'open',targetType:['house','item','car'].includes(f.targetType)?f.targetType:'house',targetId:id_(f.targetId),vendorId:id_(f.vendorId),location:s_(f.location,60),notes:s_(f.notes,1000),created:D.test(f.created||'')?f.created:todayS(),done:D.test(f.done||'')?f.done:''}));
+  const fids=new Set(o.fixes.map(f=>f.id));const lines=a=>(Array.isArray(a)?a:[]).map(x=>s_(x,100).trim()).filter(Boolean).slice(0,12);
+  o.quotes=arr(o.quotes).map(q=>({id:id_(q.id)||uid(),fixId:id_(q.fixId),vendor:s_(q.vendor,60),phone:s_(q.phone,30),total:Math.max(0,num(q.total)),date:D.test(q.date||'')?q.date:todayS(),until:D.test(q.until||'')?q.until:'',includes:lines(q.includes),excludes:lines(q.excludes),guarantee:s_(q.guarantee,120),docId:id_(q.docId),chosen:!!q.chosen})).filter(q=>fids.has(q.fixId));
   const tk={};if(o.tasks&&typeof o.tasks==='object')Object.entries(o.tasks).forEach(([k,v])=>{k=String(k).replace(/[^A-Za-z0-9_:-]/g,'');if(k&&v&&typeof v==='object'){const c={};if(v.off)c.off=true;if(v.asked)c.asked=true;if(Array.isArray(v.every)&&+v.every[0]>0&&['mo','y','w'].includes(v.every[1]))c.every=[+v.every[0],v.every[1]];['lastDone','snooze','firstDue','dueBy','dueFrom','skipTo','skipAt'].forEach(f=>{if(D.test(v[f]||''))c[f]=v[f]});if(v.mi!=null&&num(v.mi)>=0)c.mi=num(v.mi);if(num(v.dueMiles)>0)c.dueMiles=Math.round(num(v.dueMiles));if(v.note)c.note=s_(v.note,300);tk[k.slice(0,60)]=c}});o.tasks=tk;
   o.custom=arr(o.custom).map(c=>({id:id_(c.id)||uid(),title:s_(c.title||'Task',100),area:s_(c.area||'Custom',30),target:id_(c.target||'house'),every:Array.isArray(c.every)&&+c.every[0]>0&&['mo','y','w'].includes(c.every[1])?[+c.every[0],c.every[1]]:[1,'y'],on:Array.isArray(c.on)?c.on.filter(x=>Array.isArray(x)&&x[0]>=1&&x[0]<=12).map(x=>[+x[0],+x[1]||1]).slice(0,4):null,mi:Math.max(0,num(c.mi)),who:s_(c.who||'DIY',40),how:s_(c.how,200),vendorId:id_(c.vendorId),once:!!c.once,atMiles:Math.max(0,Math.round(num(c.atMiles)))}));
   o.docs=arr(o.docs).map(d=>({id:id_(d.id)||uid(),title:s_(d.title||'Document',80),kind:own(SC.KINDS,d.kind)?d.kind:'other',date:D.test(d.date||'')?d.date:'',added:D.test(d.added||'')?d.added:todayS(),targetType:['house','item','car'].includes(d.targetType)?d.targetType:'house',targetId:id_(d.targetId),logId:id_(d.logId),files:Array.isArray(d.files)?d.files.map(id_).filter(Boolean).slice(0,30):[],notes:s_(d.notes,500)}));
@@ -120,7 +122,7 @@ function vHome(){
   const fx=S.fixes.filter(f=>f.status!=='done');
   const miles=S.cars.filter(c=>!c.milesAt||L.days(c.milesAt,t)>30);
   let h=`<div class="kpis"><div><b class="${over.length?'warnt':''}">${over.length}</b><span>Overdue</span></div><div><b>${soon.length}</b><span>Due in 30 days</span></div><div><b>${fx.length}</b><span>To fix</span></div><div><b>${money(yearCost(t.slice(0,4)))}</b><span>Spent in ${t.slice(0,4)}</span></div></div>`;
-  h+=`<div class="row sect"><button class="btn pri" data-act="scan">Scan a document</button><span class="sub">Receipt, invoice, warranty, manual or service paper</span></div>`;
+  h+=`<div class="row sect"><button class="btn pri" data-act="scan">Scan a document</button><span class="sub">Receipt, invoice, quote, warranty, manual or service paper</span></div>`;
   h+=bakNote()+`<div class="sect"><h2>Got some time?</h2><p class="sub">Pick how long, and get the jobs that matter most with a shopping list.</p><div class="row">${WK.TIMES.map(([m,n])=>`<button class="btn" data-act="wk" data-m="${m}">${n}</button>`).join('')}</div></div>`+`<div class="cols"><div>`;
   if(nw.length)h+=`<div class="sect"><div class="note act"><b>${nw.length} tasks have no history yet.</b> Tell the app roughly when each was last done, so it can work out what's really due. <button class="btn sm pri" data-act="history">Fill in history</button></div></div>`;
   h+=`<div class="sect"><h2>Overdue</h2>${list(over,'Nothing overdue.')}</div>`;
@@ -134,7 +136,7 @@ function vHome(){
 }
 const PRI={urgent:'Urgent',soon:'Soon',normal:'Soon',later:'Later'};
 const fixSort=(a,b)=>({urgent:0,soon:1,normal:1,later:2}[a.priority]-{urgent:0,soon:1,normal:1,later:2}[b.priority])||(a.created<b.created?-1:1);
-function fRow(f){return `<button class="item" data-act="fix" data-id="${esc(f.id)}"><span class="bar ${f.status==='done'?'off':f.priority==='urgent'?'bad':'soon'}"></span><span><span class="ti">${esc(f.title)}</span><span class="me"><span class="${f.priority==='urgent'?'warnt':''}">${PRI[f.priority]}</span>${f.status==='scheduled'?'<span>Scheduled</span>':''}${f.status==='done'?'<span>Fixed '+fmtD(f.done)+'</span>':''}${f.targetType!=='house'?`<span class="tag">${esc(targetName(f.targetType,f.targetId))}</span>`:''}${f.vendorId?`<span>${esc(vendorName(f.vendorId))}</span>`:''}</span></span></button>`}
+function fRow(f){return `<button class="item" data-act="fix" data-id="${esc(f.id)}"><span class="bar ${f.status==='done'?'off':f.priority==='urgent'?'bad':'soon'}"></span><span><span class="ti">${esc(f.title)}</span><span class="me"><span class="${f.priority==='urgent'?'warnt':''}">${PRI[f.priority]}</span>${f.status==='scheduled'?'<span>Scheduled</span>':''}${f.status==='done'?'<span>Fixed '+fmtD(f.done)+'</span>':''}${f.targetType!=='house'?`<span class="tag">${esc(targetName(f.targetType,f.targetId))}</span>`:''}${f.vendorId?`<span>${esc(vendorName(f.vendorId))}</span>`:''}${f.status!=='done'&&quotesFor(f.id).length?`<span>${quotesFor(f.id).length} ${quotesFor(f.id).length===1?'quote':'quotes'}</span>`:''}</span></span></button>`}
 function aRow(a){return `<button class="item" data-act="appt" data-id="${esc(a.id)}"><span class="bar"></span><span><span class="ti">${esc(a.title||'Appointment')}</span><span class="me"><span>${fmtDay(a.date)}${a.time?' '+fmtT(a.time):''}</span>${a.vendorId?`<span>${esc(vendorName(a.vendorId))}</span>`:''}</span></span></button>`}
 
 /* ---------- weekend list (v6) ---------- */
@@ -300,7 +302,45 @@ function dFix(f,isNew){openDlg(`<h2>${isNew?'Something to fix':'Repair'}</h2><fo
   <label>Who's handling it<select name="vendor">${vendorOpts(f.vendorId||'')}</select></label>
   <label>Notes<textarea name="notes" rows="2">${esc(f.notes||'')}</textarea></label>
   <div class="row"><button class="btn pri">Save</button>${!isNew&&f.status!=='done'?`<button class="btn" type="button" data-act="fixdone" data-id="${esc(f.id)}">Fixed: log it</button>`:''}${!isNew?`<button class="btn bad" type="button" data-act="fixdel" data-id="${esc(f.id)}">Delete</button>`:''}<button class="btn" type="button" data-act="close">Cancel</button></div></form>
-  ${!isNew&&f.status!=='done'?helpBox(`data-id="${esc(f.id)}"`):''}`)}
+  ${!isNew?quotesSect(f):''}${!isNew&&f.status!=='done'?helpBox(`data-id="${esc(f.id)}"`):''}`)}
+/* ---------- quotes (v7) ---------- */
+const quotesFor=id=>S.quotes.filter(q=>q.fixId===id);
+function quotesSect(f){const r=SC.rankQuotes(quotesFor(f.id),todayS()),open=f.status!=='done';if(!open&&!r.length)return '';
+  const est=((hget('g|f|'+f.id)||{}).data||{}).proCost,ul=a=>a.length?`<ul>${a.map(x=>`<li>${esc(x)}</li>`).join('')}</ul>`:'<span class="sub">Not stated</span>';
+  const line=(n,fn)=>`<tr><th scope="row">${n}</th>${r.map(x=>`<td>${fn(x)}</td>`).join('')}</tr>`;
+  return `<div class="sect"><h3>Quotes</h3>${r.length?`<div class="qwrap"><table class="qt"><thead><tr><td></td>${r.map(({q})=>`<th scope="col">${esc(q.vendor||'No name')}${q.chosen?'<br><span class="tag">Chosen</span>':''}</th>`).join('')}</tr></thead><tbody>
+  ${line('Price',x=>`<b>${x.q.total?money(x.q.total):'Not stated'}</b>${x.lowest?`<br><span class="sub">${r.some(y=>y.expired&&y.q.total&&y.q.total<x.q.total)?'Lowest still valid':'Lowest'}</span>`:x.more?`<br><span class="sub">${money(x.more)} more</span>`:''}`)}
+  ${line('Covers',x=>ul(x.q.includes))}${r.some(x=>x.q.excludes.length)?line('Not included',x=>ul(x.q.excludes)):''}${r.some(x=>x.q.guarantee)?line('Warranty',x=>x.q.guarantee?esc(x.q.guarantee):'<span class="sub">Not stated</span>'):''}
+  ${line('Good until',x=>x.q.until?`<span class="${x.expired?'warnt':''}">${fmtD(x.q.until)}${x.expired?' (expired)':''}</span>`:'<span class="sub">Not stated</span>')}
+  ${line('',({q})=>`<div class="qb">${open&&!q.chosen?`<button class="btn sm pri" data-act="qpick" data-id="${esc(q.id)}">Choose</button>`:''}${q.phone?`<a class="btn sm" href="tel:${esc(q.phone.replace(/[^\d+]/g,''))}">Call</a>`:''}<button class="btn sm" data-act="quote" data-id="${esc(q.id)}">Edit</button></div>`)}</tbody></table></div>
+  ${r.length>1?'<p class="sub">Check what each one covers before you go by price.</p>':''}`:'<p class="sub">Scan or type in each quote to compare them side by side.</p>'}
+  ${r.length&&priceTxt(est)?`<p class="sub">Rough pro price near ${esc(S.profile.zip)}: ${esc(priceTxt(est))}.</p>`:''}
+  ${open?`<div class="row"><button class="btn sm" data-act="qscan" data-id="${esc(f.id)}">Scan a quote</button><button class="btn sm" data-act="qnew" data-id="${esc(f.id)}">Type one in</button></div>`:''}</div>`}
+// The quote form. q: a saved quote, a blank one, or what Gemini read (scanned). fixId 'new:' makes a new repair from the name.
+function quoteFields(q,job){const ta=(n,l,a,ph)=>`<label>${l}<textarea name="${n}" rows="3" placeholder="${ph}">${esc((a||[]).join('\n'))}</textarea></label>`;
+  return `${job||''}<div class="grid"><label>Company<input name="vendor" required value="${esc(q.vendor||'')}"></label><label>Phone<input name="phone" type="tel" value="${esc(q.phone||'')}"></label><label>Total $<input name="total" inputmode="decimal" value="${esc(q.total||'')}"></label><label>Quote date<input name="date" type="date" value="${esc(q.date||todayS())}" max="${todayS()}"></label><label>Good until<input name="until" type="date" value="${esc(q.until||'')}"></label><label>Warranty on the work<input name="guarantee" value="${esc(q.guarantee||'')}" placeholder="1 year labor"></label></div>
+  ${ta('includes','What it covers, one per line',q.includes,'New faucet')}${ta('excludes','Not included, one per line',q.excludes,'Permit')}`}
+function readQuote(f){const fd=new FormData(f),g=k=>String(fd.get(k)||'').trim(),ls=k=>g(k).split('\n').map(x=>x.trim()).filter(Boolean);return {vendor:g('vendor'),phone:g('phone'),total:num(g('total')),date:g('date')||todayS(),until:g('until'),guarantee:g('guarantee'),includes:ls('includes'),excludes:ls('excludes')}}
+const badTotal=f=>f.total.value.trim()&&!/^\$?\s*[\d,]*\.?\d+$/.test(f.total.value.trim());
+function dQuote(q,isNew){const f=S.fixes.find(x=>x.id===q.fixId);if(!f)return;openDlg(`<h2>${isNew?'Add a quote':'Quote'}</h2><p class="sub">For: ${esc(f.title)}</p><form data-form="quote" data-id="${esc(q.id||'')}" data-fix="${esc(f.id)}" class="sect">${quoteFields(q)}
+  ${q.docId&&S.docs.some(d=>d.id===q.docId)?`<p><button class="linkbtn" type="button" data-act="doc" data-id="${esc(q.docId)}">Open the scanned quote</button></p>`:''}
+  <div class="row"><button class="btn pri">Save</button>${!isNew?`<button class="btn bad" type="button" data-act="qdel" data-id="${esc(q.id)}">Delete</button>`:''}<button class="btn" type="button" data-act="fix" data-id="${esc(f.id)}">Back</button></div></form>`)}
+function quotePick(id){const q=S.quotes.find(x=>x.id===id),f=q&&S.fixes.find(x=>x.id===q.fixId);if(!f)return;
+  quotesFor(f.id).forEach(x=>x.chosen=x===q);let v=S.vendors.find(x=>x.name.toLowerCase()===q.vendor.toLowerCase());
+  if(!v&&q.vendor){v={id:uid(),name:q.vendor,trade:f.targetType==='car'?'car':tradeOf(f.title+' '+q.includes.join(' ')),phone:q.phone,email:'',notes:''};S.vendors.push(v)}
+  f.vendorId=v?v.id:'';S=norm(S);save();render();dFix(S.fixes.find(x=>x.id===f.id),false);toast('Chosen. Book the visit when you have a date.')}
+// Which open repair a scanned quote is for: the one sharing the most words with it.
+function quoteFix(sc,hint){if(hint.fixId&&S.fixes.some(f=>f.id===hint.fixId))return hint.fixId;const w=wordsOf([sc.title,...sc.work].join(' '));let best='new:',n=0;S.fixes.filter(f=>f.status!=='done').forEach(f=>{const k=new Set(wordsOf(f.title).filter(x=>w.includes(x))).size;if(k>n){n=k;best=f.id}});return best}
+function quoteReviewHtml(){const rv=scan.rv,sc=rv.sc,fx=S.fixes.filter(f=>f.status!=='done').sort(fixSort);if(rv.fix==null)rv.fix=quoteFix(sc,scan.hint);
+  const job=`<label>For which job<select name="fix">${fx.map(f=>`<option value="${esc(f.id)}" ${rv.fix===f.id?'selected':''}>${esc(f.title)}</option>`).join('')}<option value="new:" ${rv.fix==='new:'?'selected':''}>New job: use the name below</option></select></label><label>Name<input name="title" required value="${esc(rv.title)}"></label>`;
+  return `<h2>Check the quote</h2><p class="sub">${sc.summary?esc(sc.summary)+' ':''}Nothing is logged as done or spent.</p>${pagesHtml()}<form data-form="quotescan" class="sect">${quoteFields({vendor:sc.vendor.name,phone:sc.vendor.phone,total:sc.total||sc.parts+sc.labor||'',date:sc.date,until:sc.quote.until,guarantee:sc.quote.guarantee,includes:sc.work,excludes:sc.quote.excludes},job)}
+  <div class="row"><button class="btn pri">Save the quote</button><button class="btn" type="button" data-act="rvkind" data-q="">This work was done</button><button class="btn" type="button" data-act="scanback">Back</button><button class="btn" type="button" data-act="close">Cancel</button></div></form>`}
+async function quoteScanSave(f){const cur=scan,sc=cur.rv.sc,fd=new FormData(f),d=readQuote(f),title=String(fd.get('title')||'').trim()||'Quote',t=todayS();let fx=S.fixes.find(x=>x.id===String(fd.get('fix')||''));
+  const ids=await storePages();
+  if(!fx){const m=cur.rv.m,tt=['item','car'].includes(m.type)?m:{type:'house',id:''};fx={id:uid(),title,priority:'soon',status:'open',targetType:tt.type,targetId:tt.id,vendorId:'',location:'',notes:'',created:t,done:''};S.fixes.push(fx)}
+  let docId='';if(ids.length){docId=uid();S.docs.push({id:docId,title:(d.vendor?d.vendor+': ':'')+title,kind:'quote',date:d.date,added:t,targetType:fx.targetType,targetId:fx.targetId,logId:'',files:ids,notes:sc.summary})}
+  S.quotes.push(Object.assign({id:uid(),fixId:fx.id,docId,chosen:false},d));S=norm(S);save();cur.pages.forEach(p=>p.url&&URL.revokeObjectURL(p.url));scan=null;render();dFix(S.fixes.find(x=>x.id===fx.id),false);toast('Quote saved')}
+
 function dAppt(a,isNew){openDlg(`<h2>${isNew?'New appointment':'Appointment'}</h2><form data-form="appt" data-id="${esc(a.id||'')}" class="sect">
   <label>What<input name="title" required value="${esc(a.title||'')}" placeholder="Pest control visit"></label>
   <div class="row"><label style="flex:1">Date<input name="date" type="date" required value="${esc(a.date||'')}"></label><label style="flex:1">Time<input name="time" type="time" value="${esc(a.time||'')}"></label></div>
@@ -460,9 +500,9 @@ function dScan(hint){if(scan)scan.pages.forEach(p=>p.url&&URL.revokeObjectURL(p.
 function pagesHtml(){return scan.pages.length?`<div class="pages">${scan.pages.map((p,i)=>`<div class="pg">${p.mime==='application/pdf'?`<span class="pdf">PDF<br><small>${esc(p.name.slice(0,24))}</small></span>`:`<img src="${esc(p.url)}" alt="Page ${i+1}">`}${scan.rv?'':`<button class="x" data-act="spdel" data-i="${i}" aria-label="Remove page ${i+1}">×</button>`}</div>`).join('')}</div>`:''}
 function renderScan(){if(!scan)return;
   if(scan.busy)return openDlg(`<h2>Reading it</h2><div class="vstat busy" role="status">${esc(scan.busy)}</div>${pagesHtml()}`);
-  if(scan.rv)return openDlg(scanReviewHtml());
+  if(scan.rv)return openDlg(scan.rv.quote?quoteReviewHtml():scanReviewHtml());
   const n=scan.pages.length,about=scan.hint.type!=='house'?targetName(scan.hint.type,scan.hint.id):'';
-  openDlg(`<h2>Scan a document${about?' for '+esc(about):''}</h2><p class="sub">A receipt, invoice, service report, warranty, manual, home inspection report or car service paper. Take a photo of each page, or pick a PDF. Gemini reads it, files it with the right appliance or car, logs the work and sets the next steps. You check everything before it's saved.</p>
+  openDlg(`<h2>${scan.hint.fixId?'Scan a quote':'Scan a document'+(about?' for '+esc(about):'')}</h2><p class="sub">A receipt, invoice, quote, service report, warranty, manual, home inspection report or car service paper. Take a photo of each page, or pick a PDF. Gemini reads it, files it with the right appliance or car, logs the work and sets the next steps. You check everything before it's saved.</p>
   ${pagesHtml()}
   <div class="row"><label class="btn ${n?'':'pri'}" style="flex-direction:row">${n?'Add a page':'Take a photo'}<input type="file" accept="image/*" capture="environment" id="scancam" hidden></label><label class="btn" style="flex-direction:row">Choose photos or a PDF<input type="file" id="scanfile" multiple accept="application/pdf,.pdf,image/*" hidden></label></div>
   <details class="sect"${scan.text?' open':''}><summary>Or paste the text of an email or invoice</summary><textarea id="scantext" rows="5" placeholder="Paste it here">${esc(scan.text)}</textarea></details>
@@ -480,10 +520,10 @@ async function scanRead(){if(!scan)return;const t=$('scantext');if(t)scan.text=t
   if(scan.pages.reduce((a,p)=>a+p.blob.size,0)>18e6)return toast('That is over 18 MB in all. Remove a page or use a smaller PDF.');
   const cur=scan;cur.busy='Gemini is reading '+(cur.pages.length>1?cur.pages.length+' pages':'it')+'. Long reports can take a minute...';renderScan();
   try{const parts=[];for(const p of cur.pages)parts.push({b64:await AI.toB64(p.blob),mime:p.mime});if(cur.text)parts.push({text:cur.text});
-    const txt=await AI.ask(SC.scanBody(parts,{today:todayS(),zip:S.profile.zip,known:knownList(),about:cur.hint.type!=='house'?targetName(cur.hint.type,cur.hint.id):''}),gKey(),localStorage);
+    const txt=await AI.ask(SC.scanBody(parts,{today:todayS(),zip:S.profile.zip,known:knownList(),quote:!!cur.hint.fixId,about:cur.hint.type!=='house'?targetName(cur.hint.type,cur.hint.id):''}),gKey(),localStorage);
     if(scan!==cur)return;cur.busy='';
     const sc=SC.toScan(txt,{today:todayS()});
-    if(sc.kind==='inspection'){const ids=await storePages();const r=AI.toDoc(txt,{today:todayS()});
+    if(sc.kind==='inspection'&&!cur.hint.fixId){const ids=await storePages();const r=AI.toDoc(txt,{today:todayS()});
       S.docs.push({id:uid(),title:sc.title,kind:'inspection',date:sc.date,added:todayS(),targetType:'house',targetId:'',logId:'',files:ids,notes:sc.summary});save();
       prepReview(r,sc.title,ids.find((x,i)=>cur.pages[i].mime!=='application/pdf')||'');scan=null;closeDlg();setTab('house');return toast('Saved the report. Check what Gemini found under Documents.')}
     cur.rv=buildRv(sc);renderScan()}
@@ -492,7 +532,7 @@ async function scanKeep(){if(!scan)return;const cur=scan;if(!cur.pages.length)re
   const ids=await storePages();const d={id:uid(),title:'Document',kind:'other',date:todayS(),added:todayS(),targetType:cur.hint.type,targetId:cur.hint.id||'',logId:'',files:ids,notes:cur.text.slice(0,500)};S.docs.push(d);save();scan=null;render();dDoc(d.id);toast('Kept. Give it a name.')}
 function buildRv(sc){const m=SC.matchTarget(sc,S.items.filter(i=>!i.retired),S.cars,scan.hint);
   const work=!['manual','warranty','other'].includes(sc.kind)||sc.work.length>0||sc.total>0;
-  return {sc,m,target:m.type==='new'?'new:':m.type+':'+(m.id||''),title:sc.title,date:sc.date||todayS(),log:work&&sc.kind!=='manual',cost:sc.total||(sc.parts+sc.labor)||'',parts:sc.parts||'',labor:sc.labor||'',vendor:sc.vendor.name,miles:sc.odometer||'',tasks:null,acts:null,keep:true}}
+  return {sc,m,target:m.type==='new'?'new:':m.type+':'+(m.id||''),title:sc.title,date:sc.date||todayS(),log:work&&sc.kind!=='manual',cost:sc.total||(sc.parts+sc.labor)||'',parts:sc.parts||'',labor:sc.labor||'',vendor:sc.vendor.name,miles:sc.odometer||'',tasks:null,acts:null,keep:true,quote:sc.kind==='quote'||!!scan.hint.fixId,fix:null}}
 function rvTarget(rv){const [tt,ti]=rv.target.split(':');return tt==='new'?{type:'new',id:''}:{type:tt||'house',id:ti||''}}
 function rvTasks(rv){const tg=rvTarget(rv);return tg.type==='new'?[]:P().filter(t=>t.target===tg.type&&(t.targetId||'')===(tg.id||'')&&t.status!=='off')}
 function rvCompute(rv){const tg=rvTarget(rv),ts=rvTasks(rv);
@@ -522,7 +562,7 @@ function scanReviewHtml(){const rv=scan.rv,sc=rv.sc,m=rv.m;rvCompute(rv);const t
   if(canWar)h+=`<h3>Warranty</h3>${ck('war',true,'Warranty until '+fmtD(w.end),[w.covers,w.bought&&'bought '+fmtD(w.bought),w.price&&money(w.price)].filter(Boolean).join(' · '))}${L.days(todayS(),w.end)>30?ck('warrem',true,'Remind me a month before it ends'):''}`;
   if(rv.acts.length)h+=`<h3>Next steps (${rv.acts.length})</h3>`+rv.acts.map((a,i)=>{const [t1,t2]=actTxt(a);return ck('nx',a.on,t1,t2,i)}).join('');
   h+=`<h3>Keep</h3>${ck('keep',rv.keep,'Keep the document with '+(tg.type==='new'&&m.newItem?m.newItem.name:targetName(tg.type,tg.id)),scan.pages.length?scan.pages.length+(scan.pages.length===1?' page':' pages'):'')}
-  <div class="row"><button class="btn pri">Save</button><button class="btn" type="button" data-act="scanback">Back</button><button class="btn" type="button" data-act="close">Cancel</button></div></form>`;
+  <div class="row"><button class="btn pri">Save</button><button class="btn" type="button" data-act="rvkind" data-q="1">It's a quote</button><button class="btn" type="button" data-act="scanback">Back</button><button class="btn" type="button" data-act="close">Cancel</button></div></form>`;
   return h}
 function rvRead(f){const rv=scan.rv,fd=new FormData(f);rv.title=String(fd.get('title')||'').trim()||rv.title;rv.date=D.test(String(fd.get('date')||''))?String(fd.get('date')):rv.date;
   ['parts','labor','cost','vendor','miles'].forEach(k=>{if(fd.has(k))rv[k]=String(fd.get(k)||'').trim()});if(fd.has('log')||f.querySelector('[name=log]'))rv.log=!!fd.get('log');if(f.querySelector('[name=task]'))rv.tasks=fd.getAll('task').map(String);rv.keep=!!fd.get('keep');return fd}
@@ -733,6 +773,8 @@ document.addEventListener('submit',async ev=>{const f=ev.target,k=f.dataset.form
     const apid=String(new FormData(f).get('apptId')||'');if(apid){const ap=S.appts.find(x=>x.id===apid);if(ap)ap.done=true}
     S=norm(S);save();closeDlg();render();return toast(d.tasks.length?'Logged. The plan moved '+(d.tasks.length===1?'that task':'those '+d.tasks.length+' tasks')+' ahead.':'Logged')}
   if(k==='scansave'){if(!scan||!scan.rv)return;try{await scanSave(f)}catch(e){console.error(e);toast('Could not save: '+e.message)}return}
+  if(k==='quotescan'){if(!scan||!scan.rv)return;if(badTotal(f))return toast('The total needs to be a number');try{await quoteScanSave(f)}catch(e){console.error(e);toast('Could not save: '+e.message)}return}
+  if(k==='quote'){if(badTotal(f))return toast('The total needs to be a number');const d=readQuote(f),ex=S.quotes.find(x=>x.id===f.dataset.id),fid=f.dataset.fix;if(ex)Object.assign(ex,d);else S.quotes.push(Object.assign({id:uid(),fixId:fid,docId:'',chosen:false},d));S=norm(S);save();render();dFix(S.fixes.find(x=>x.id===fid),false);return toast('Quote saved')}
   if(k==='docedit'){const d=S.docs.find(x=>x.id===f.dataset.id);if(!d)return;const [tt,ti]=String(fd.get('target')||'house:').split(':');d.title=String(fd.get('title')||'').trim()||d.title;d.date=String(fd.get('date')||'');d.kind=String(fd.get('kind')||'other');d.targetType=tt||'house';d.targetId=ti||'';S=norm(S);save();closeDlg();render();return toast('Saved')}
   if(k==='tset'){const kk=f.dataset.k,c=chg(kk),n=+fd.get('n'),u=String(fd.get('u'));const tt=taskBy(kk);
     if(n>0&&tt&&(n!==tt.every[0]||u!==tt.every[1]))c.every=[n,u];if(fd.has('mi')){const m=num(fd.get('mi'));if(!tt||m!==tt.mi)c.mi=m}
@@ -799,8 +841,14 @@ document.addEventListener('click',async ev=>{const b=ev.target.closest('[data-ta
   case 'edel':{const l=S.log.find(x=>x.id===id);if(!l||!confirm('Delete this log entry?'))return;S.log=S.log.filter(x=>x!==l);dropPhoto(l.photo);save();closeDlg();return render()}
   case 'newfix':return dFix({priority:'soon',status:'open'},true);
   case 'fix':{const f=S.fixes.find(x=>x.id===id);return f&&dFix(f,false)}
-  case 'fixdone':{const f=S.fixes.find(x=>x.id===id);return dEntry({title:'Fixed: '+f.title,date:t,targetType:f.targetType,targetId:f.targetId,vendorId:f.vendorId,fixId:f.id,tasks:[]},true)}
-  case 'fixdel':if(!confirm('Delete this repair?'))return;S.fixes=S.fixes.filter(x=>x.id!==id);save();closeDlg();return render();
+  case 'quote':{const q=S.quotes.find(x=>x.id===id);return q&&dQuote(q,false)}
+  case 'qnew':return dQuote({fixId:id},true);
+  case 'qpick':return quotePick(id);
+  case 'qscan':{const f=S.fixes.find(x=>x.id===id);return f&&dScan({type:f.targetType,id:f.targetId,fixId:f.id})}
+  case 'qdel':{const q=S.quotes.find(x=>x.id===id);if(!q||!confirm('Delete this quote? A scanned copy stays under Documents.'))return;S.quotes=S.quotes.filter(x=>x!==q);save();render();return dFix(S.fixes.find(x=>x.id===q.fixId),false)}
+  case 'rvkind':if(scan&&scan.rv){if(!b.dataset.q)scan.rv.log=true;scan.rv.quote=!!b.dataset.q;renderScan()}return;
+  case 'fixdone':{const f=S.fixes.find(x=>x.id===id);const cq=f&&quotesFor(f.id).find(q=>q.chosen);return dEntry({cost:cq?cq.total:'',title:'Fixed: '+f.title,date:t,targetType:f.targetType,targetId:f.targetId,vendorId:f.vendorId,fixId:f.id,tasks:[]},true)}
+  case 'fixdel':if(!confirm('Delete this repair?'))return;S.fixes=S.fixes.filter(x=>x.id!==id);S.quotes=S.quotes.filter(q=>q.fixId!==id);save();closeDlg();return render();
   case 'newappt':return dAppt({vendorId:b.dataset.v||'',title:b.dataset.v?((S.custom.find(c=>c.vendorId===b.dataset.v)||{}).title||'Visit'):''},true);
   case 'appt':{const x=S.appts.find(y=>y.id===id);return x&&dAppt(x,false)}
   case 'appdone':{const x=S.appts.find(y=>y.id===id);const cu=S.custom.find(c=>c.vendorId&&c.vendorId===x.vendorId);return dEntry({title:x.title,date:x.date<=t?x.date:t,vendorId:x.vendorId,apptId:x.id,tasks:cu?['c:'+cu.id]:guessTasks(x.title,'house','')},true)}
