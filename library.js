@@ -46,35 +46,35 @@
   // who DIY|Pro|DIY or pro, min = minutes, cost [low,high] in dollars, how = one-line tip, when(p,ctx) = applies?
   const HOUSE = [
     { k: 'alarm-test', t: 'Test smoke and CO alarms, check the fire extinguisher gauge', area: 'Safety', every: [1, 'mo'], who: 'DIY', min: 10, cost: [0, 0], how: 'Press each alarm\'s test button. The extinguisher needle should be in the green.' },
-    { k: 'alarm-batt', t: 'Replace smoke and CO alarm batteries', area: 'Safety', every: [1, 'y'], on: [[11, 1]], who: 'DIY', min: 20, cost: [10, 30], how: 'Do it when the clocks change. Skip alarms with sealed 10-year batteries.', when: (p) => p.alarms !== 'sealed' },
+    { k: 'alarm-batt', t: 'Replace smoke and CO alarm batteries', late: 330, area: 'Safety', every: [1, 'y'], on: [[11, 1]], who: 'DIY', min: 20, cost: [10, 30], how: 'Do it when the clocks change. Skip alarms with sealed 10-year batteries.', when: (p) => p.alarms !== 'sealed' },
     { k: 'alarm-replace', t: 'Replace smoke and CO alarms', area: 'Safety', every: [10, 'y'], who: 'DIY', min: 60, cost: [100, 300], how: 'Alarms wear out after about 10 years. The date is printed on the back.', since: (p) => asDate(p.alarmsYear) },
-    { k: 'kit', t: 'Refresh emergency kit: water, batteries, flashlights, first aid', area: 'Safety', every: [1, 'y'], on: [[6, 1]], who: 'DIY', min: 30, cost: [0, 50], how: 'Before storm season.' },
+    { k: 'kit', t: 'Refresh emergency kit: water, batteries, flashlights, first aid', late: 330, area: 'Safety', every: [1, 'y'], on: [[6, 1]], who: 'DIY', min: 30, cost: [0, 50], how: 'Before storm season.' },
     { k: 'radon', t: 'Test for radon', area: 'Safety', every: [2, 'y'], who: 'DIY', min: 15, cost: [15, 40], how: 'A short-term test kit from a hardware store, placed on the lowest lived-in floor.', when: (p) => p.basement !== 'slab' },
     { k: 'gfci', t: 'Test GFCI outlets (kitchen, baths, garage, outside)', area: 'Safety', every: [6, 'mo'], who: 'DIY', min: 15, cost: [0, 0], how: 'Press TEST, the power should cut, then press RESET.' },
-    { k: 'shutoff', t: 'Find and test the main water shutoff valve', area: 'Plumbing', every: [1, 'y'], on: [[6, 1]], who: 'DIY', min: 10, cost: [0, 0], how: 'Turn it off and on once so it does not seize when you need it.' },
+    { k: 'shutoff', t: 'Find and test the main water shutoff valve', late: 330, area: 'Plumbing', every: [1, 'y'], on: [[6, 1]], who: 'DIY', min: 10, cost: [0, 0], how: 'Turn it off and on once so it does not seize when you need it.' },
     { k: 'aerators', t: 'Clean faucet aerators and shower heads', area: 'Plumbing', every: [4, 'mo'], who: 'DIY', min: 30, cost: [0, 0], how: 'Unscrew, soak in vinegar, rinse.' },
-    { k: 'caulk-bath', t: 'Check caulk and grout around tubs, showers and sinks', area: 'Plumbing', every: [1, 'y'], on: [[2, 1]], who: 'DIY', min: 30, cost: [0, 20], how: 'Re-caulk any gaps so water does not get behind walls.' },
-    { k: 'spigot-off', t: 'Shut off and drain outdoor spigots, put hoses away', area: 'Plumbing', every: [1, 'y'], on: [[10, 25]], who: 'DIY', min: 20, cost: [0, 0], how: 'Close the inside valve, open the outside tap to drain, before the first hard freeze.', when: (p, c) => c.cold },
+    { k: 'caulk-bath', t: 'Check caulk and grout around tubs, showers and sinks', late: 330, area: 'Plumbing', every: [1, 'y'], on: [[2, 1]], who: 'DIY', min: 30, cost: [0, 20], how: 'Re-caulk any gaps so water does not get behind walls.' },
+    { k: 'spigot-off', t: 'Shut off and drain outdoor spigots, put hoses away', late: 90, area: 'Plumbing', every: [1, 'y'], on: [[10, 25]], who: 'DIY', min: 20, cost: [0, 0], how: 'Close the inside valve, open the outside tap to drain, before the first hard freeze.', when: (p, c) => c.cold },
     { k: 'spigot-on', t: 'Turn outdoor water back on and check for leaks', area: 'Plumbing', every: [1, 'y'], on: [[4, 1]], who: 'DIY', min: 15, cost: [0, 0], how: 'A split pipe from winter shows up as a leak inside the wall.', when: (p, c) => c.cold },
     { k: 'well-test', t: 'Test well water', area: 'Plumbing', every: [1, 'y'], on: [[5, 1]], who: 'Pro', min: 30, cost: [50, 200], how: 'Bacteria and nitrates every year; a full panel every few years.', when: (p) => p.water === 'well' },
     { k: 'septic', t: 'Pump and inspect the septic tank', area: 'Plumbing', every: [3, 'y'], who: 'Pro', min: 120, cost: [300, 600], how: 'Most tanks need pumping every 3 to 5 years.', when: (p) => p.sewer === 'septic' },
-    { k: 'gutters', t: 'Clean gutters and downspouts', area: 'Outside', every: [6, 'mo'], on: [[4, 15], [11, 30]], who: 'DIY or pro', min: 120, cost: [0, 250], how: 'After the leaves fall and again in spring. Make sure downspouts carry water away from the house.', when: (p) => p.gutters !== 'no' },
+    { k: 'gutters', t: 'Clean gutters and downspouts', late: 60, area: 'Outside', every: [6, 'mo'], on: [[4, 15], [11, 30]], who: 'DIY or pro', min: 120, cost: [0, 250], how: 'After the leaves fall and again in spring. Make sure downspouts carry water away from the house.', when: (p) => p.gutters !== 'no' },
     { k: 'roof-look', t: 'Look over the roof, flashing and chimney from the ground', area: 'Outside', every: [1, 'y'], on: [[4, 1]], who: 'DIY', min: 20, cost: [0, 0], how: 'Binoculars help. Look for missing or curled shingles and loose flashing.' },
     { k: 'roof-pro', t: 'Roofer inspection', area: 'Outside', every: [3, 'y'], on: [[5, 1]], who: 'Pro', min: 60, cost: [150, 400], how: 'Catches small leaks before they rot the deck.' },
     { k: 'exterior', t: 'Check caulk and paint on windows, doors and siding', area: 'Outside', every: [1, 'y'], on: [[5, 1]], who: 'DIY', min: 60, cost: [0, 50], how: 'Seal cracks before summer storms.' },
-    { k: 'weatherstrip', t: 'Check weatherstripping and door sweeps', area: 'Outside', every: [1, 'y'], on: [[10, 1]], who: 'DIY', min: 30, cost: [0, 40], how: 'Feel for drafts on a windy day.', when: (p, c) => c.cold },
-    { k: 'snow', t: 'Get snow gear ready: shovels, ice melt, snow blower', area: 'Outside', every: [1, 'y'], on: [[11, 1]], who: 'DIY', min: 30, cost: [0, 60], how: 'Start the snow blower once and add fresh fuel.', when: (p, c) => c.cold },
-    { k: 'basement', t: 'Check the basement for leaks and damp spots', area: 'Inside', every: [6, 'mo'], on: [[3, 15], [9, 15]], who: 'DIY', min: 15, cost: [0, 0], how: 'Look after a heavy rain, along walls and around pipes.', when: (p) => p.basement === 'finished' || p.basement === 'unfinished' },
-    { k: 'attic', t: 'Check the attic for leaks, pests and insulation', area: 'Inside', every: [1, 'y'], on: [[10, 15]], who: 'DIY', min: 20, cost: [0, 0], how: 'Look for water stains, droppings and flattened insulation.', when: (p) => p.attic !== 'no' },
+    { k: 'weatherstrip', t: 'Check weatherstripping and door sweeps', late: 120, area: 'Outside', every: [1, 'y'], on: [[10, 1]], who: 'DIY', min: 30, cost: [0, 40], how: 'Feel for drafts on a windy day.', when: (p, c) => c.cold },
+    { k: 'snow', t: 'Get snow gear ready: shovels, ice melt, snow blower', late: 90, area: 'Outside', every: [1, 'y'], on: [[11, 1]], who: 'DIY', min: 30, cost: [0, 60], how: 'Start the snow blower once and add fresh fuel.', when: (p, c) => c.cold },
+    { k: 'basement', t: 'Check the basement for leaks and damp spots', late: 180, area: 'Inside', every: [6, 'mo'], on: [[3, 15], [9, 15]], who: 'DIY', min: 15, cost: [0, 0], how: 'Look after a heavy rain, along walls and around pipes.', when: (p) => p.basement === 'finished' || p.basement === 'unfinished' },
+    { k: 'attic', t: 'Check the attic for leaks, pests and insulation', late: 150, area: 'Inside', every: [1, 'y'], on: [[10, 15]], who: 'DIY', min: 20, cost: [0, 0], how: 'Look for water stains, droppings and flattened insulation.', when: (p) => p.attic !== 'no' },
     { k: 'deck-check', t: 'Check the deck for loose boards, rails and rot', area: 'Outside', every: [1, 'y'], on: [[4, 15]], who: 'DIY', min: 30, cost: [0, 50], how: 'Push on railings and probe soft spots with a screwdriver.', when: (p) => p.deck === 'wood' || p.deck === 'composite' },
     { k: 'deck-seal', t: 'Clean and seal the deck', area: 'Outside', every: [2, 'y'], on: [[5, 15]], who: 'DIY or pro', min: 480, cost: [100, 1200], how: 'Needs 2 or 3 dry days.', when: (p) => p.deck === 'wood' },
-    { k: 'chimney', t: 'Chimney sweep and inspection', area: 'Outside', every: [1, 'y'], on: [[9, 1]], who: 'Pro', min: 90, cost: [150, 350], how: 'Before the first fire of the season.', when: (p) => p.fireplace === 'wood' },
-    { k: 'gas-fireplace', t: 'Service the gas fireplace', area: 'Heating and cooling', every: [1, 'y'], on: [[9, 15]], who: 'Pro', min: 60, cost: [100, 250], how: 'Checks the pilot, gas lines and venting.', when: (p) => p.fireplace === 'gas' },
+    { k: 'chimney', t: 'Chimney sweep and inspection', late: 120, area: 'Outside', every: [1, 'y'], on: [[9, 1]], who: 'Pro', min: 90, cost: [150, 350], how: 'Before the first fire of the season.', when: (p) => p.fireplace === 'wood' },
+    { k: 'gas-fireplace', t: 'Service the gas fireplace', late: 120, area: 'Heating and cooling', every: [1, 'y'], on: [[9, 15]], who: 'Pro', min: 60, cost: [100, 250], how: 'Checks the pilot, gas lines and venting.', when: (p) => p.fireplace === 'gas' },
     { k: 'lawn-spring', t: 'Spring yard cleanup and first lawn feeding', area: 'Yard', every: [1, 'y'], on: [[4, 1]], who: 'DIY or pro', min: 180, cost: [0, 400], how: '', when: (p) => p.lawn !== 'no' },
     { k: 'lawn-seed', t: 'Aerate and overseed the lawn', area: 'Yard', every: [1, 'y'], on: [[9, 10]], who: 'DIY or pro', min: 180, cost: [50, 400], how: 'Early fall is the best time for cool-season grass.', when: (p) => p.lawn !== 'no' },
     { k: 'leaves', t: 'Fall leaf cleanup', area: 'Yard', every: [1, 'y'], on: [[11, 15]], who: 'DIY or pro', min: 240, cost: [0, 500], how: '', when: (p) => p.lawn !== 'no' || p.trees === 'yes' },
     { k: 'trees', t: 'Have big trees checked and pruned', area: 'Yard', every: [2, 'y'], on: [[2, 15]], who: 'Pro', min: 120, cost: [300, 1500], how: 'Late winter, while trees are bare, is the easiest time to see dead limbs.', when: (p) => p.trees === 'yes' },
-    { k: 'sprinkler-off', t: 'Winterize sprinklers (blow out the lines)', area: 'Yard', every: [1, 'y'], on: [[10, 15]], who: 'Pro', min: 60, cost: [75, 150], how: 'Before the first freeze.', when: (p, c) => p.sprinklers === 'yes' && c.cold },
+    { k: 'sprinkler-off', t: 'Winterize sprinklers (blow out the lines)', late: 75, area: 'Yard', every: [1, 'y'], on: [[10, 15]], who: 'Pro', min: 60, cost: [75, 150], how: 'Before the first freeze.', when: (p, c) => p.sprinklers === 'yes' && c.cold },
     { k: 'sprinkler-on', t: 'Start up sprinklers and check each zone', area: 'Yard', every: [1, 'y'], on: [[4, 20]], who: 'DIY or pro', min: 60, cost: [0, 150], how: '', when: (p) => p.sprinklers === 'yes' },
     { k: 'pool-open', t: 'Open the pool', area: 'Yard', every: [1, 'y'], on: [[5, 15]], who: 'Pro', min: 180, cost: [250, 500], how: '', when: (p) => p.pool === 'yes' },
     { k: 'pool-close', t: 'Close the pool for winter', area: 'Yard', every: [1, 'y'], on: [[9, 20]], who: 'Pro', min: 180, cost: [250, 500], how: '', when: (p) => p.pool === 'yes' },
@@ -85,15 +85,15 @@
   const ITEM = {
     furnace: [
       { k: 'filter', t: 'Change the furnace filter', area: 'Heating and cooling', every: [3, 'mo'], who: 'DIY', min: 10, cost: [10, 40], how: 'Note the size printed on the old one. Monthly with pets or allergies.', pets: [1, 'mo'] },
-      { k: 'service', t: 'Furnace tune-up', area: 'Heating and cooling', every: [1, 'y'], on: [[9, 15]], who: 'Pro', min: 60, cost: [100, 250], how: 'Before the heating season.' },
+      { k: 'service', t: 'Furnace tune-up', late: 150, area: 'Heating and cooling', every: [1, 'y'], on: [[9, 15]], who: 'Pro', min: 60, cost: [100, 250], how: 'Before the heating season.' },
     ],
     boiler: [
-      { k: 'service', t: 'Boiler service', area: 'Heating and cooling', every: [1, 'y'], on: [[9, 15]], who: 'Pro', min: 90, cost: [150, 350], how: 'Before the heating season.' },
-      { k: 'bleed', t: 'Bleed radiators and check boiler pressure', area: 'Heating and cooling', every: [1, 'y'], on: [[10, 15]], who: 'DIY', min: 30, cost: [0, 0], how: 'Cold spots at the top of a radiator mean trapped air.' },
+      { k: 'service', t: 'Boiler service', late: 150, area: 'Heating and cooling', every: [1, 'y'], on: [[9, 15]], who: 'Pro', min: 90, cost: [150, 350], how: 'Before the heating season.' },
+      { k: 'bleed', t: 'Bleed radiators and check boiler pressure', late: 120, area: 'Heating and cooling', every: [1, 'y'], on: [[10, 15]], who: 'DIY', min: 30, cost: [0, 0], how: 'Cold spots at the top of a radiator mean trapped air.' },
     ],
     heatpump: [
       { k: 'filter', t: 'Change the heat pump filter', area: 'Heating and cooling', every: [3, 'mo'], who: 'DIY', min: 10, cost: [10, 40], how: '', pets: [1, 'mo'] },
-      { k: 'service', t: 'Heat pump service', area: 'Heating and cooling', every: [6, 'mo'], on: [[4, 15], [9, 15]], who: 'Pro', min: 60, cost: [100, 250], how: 'It runs all year, so it gets checked twice.' },
+      { k: 'service', t: 'Heat pump service', late: 120, area: 'Heating and cooling', every: [6, 'mo'], on: [[4, 15], [9, 15]], who: 'Pro', min: 60, cost: [100, 250], how: 'It runs all year, so it gets checked twice.' },
     ],
     ac: [
       { k: 'service', t: 'AC tune-up', area: 'Heating and cooling', every: [1, 'y'], on: [[4, 15]], who: 'Pro', min: 60, cost: [100, 250], how: 'Before the first hot week.' },
@@ -104,14 +104,14 @@
       { k: 'filter', t: 'Clean the mini-split filters', area: 'Heating and cooling', every: [1, 'mo'], who: 'DIY', min: 15, cost: [0, 0], how: 'Rinse and let dry.' },
       { k: 'service', t: 'Mini-split service', area: 'Heating and cooling', every: [1, 'y'], on: [[4, 15]], who: 'Pro', min: 60, cost: [150, 300], how: '' },
     ],
-    humidifier: [{ k: 'pad', t: 'Replace the humidifier pad', area: 'Heating and cooling', every: [1, 'y'], on: [[10, 1]], who: 'DIY', min: 15, cost: [15, 40], how: '' }],
+    humidifier: [{ k: 'pad', t: 'Replace the humidifier pad', late: 120, area: 'Heating and cooling', every: [1, 'y'], on: [[10, 1]], who: 'DIY', min: 15, cost: [15, 40], how: '' }],
     dehumidifier: [{ k: 'clean', t: 'Clean the dehumidifier filter and bucket', area: 'Inside', every: [1, 'mo'], who: 'DIY', min: 10, cost: [0, 0], how: '' }],
     waterheater: [
       { k: 'flush', t: 'Flush the water heater and test the relief valve', area: 'Plumbing', every: [1, 'y'], who: 'DIY or pro', min: 60, cost: [0, 150], how: 'Drains sediment so it heats better and lasts longer.' },
       { k: 'anode', t: 'Check the water heater anode rod', area: 'Plumbing', every: [3, 'y'], who: 'Pro', min: 45, cost: [50, 250], how: 'A worn rod lets the tank rust from inside.' },
     ],
     tankless: [{ k: 'descale', t: 'Descale the tankless water heater and clean its inlet filter', area: 'Plumbing', every: [1, 'y'], who: 'DIY or pro', min: 60, cost: [0, 200], how: 'More often with hard water.' }],
-    sump: [{ k: 'test', t: 'Test the sump pump and its backup', area: 'Plumbing', every: [6, 'mo'], on: [[3, 1], [9, 1]], who: 'DIY', min: 10, cost: [0, 0], how: 'Pour a bucket of water in the pit and watch it pump out.' }],
+    sump: [{ k: 'test', t: 'Test the sump pump and its backup', late: 180, area: 'Plumbing', every: [6, 'mo'], on: [[3, 1], [9, 1]], who: 'DIY', min: 10, cost: [0, 0], how: 'Pour a bucket of water in the pit and watch it pump out.' }],
     softener: [
       { k: 'salt', t: 'Add salt to the water softener', area: 'Plumbing', every: [1, 'mo'], who: 'DIY', min: 10, cost: [5, 15], how: '' },
       { k: 'brine', t: 'Clean the softener brine tank', area: 'Plumbing', every: [1, 'y'], who: 'DIY', min: 45, cost: [0, 0], how: '' },
@@ -137,7 +137,7 @@
     ],
     generator: [
       { k: 'run', t: 'Run the generator under load', area: 'Outside', every: [1, 'mo'], who: 'DIY', min: 20, cost: [0, 0], how: 'Standby units usually run a weekly self-test; check it happened.' },
-      { k: 'service', t: 'Generator service: oil, filter, plugs', area: 'Outside', every: [1, 'y'], on: [[10, 1]], who: 'Pro', min: 90, cost: [150, 350], how: 'Before winter storms.' },
+      { k: 'service', t: 'Generator service: oil, filter, plugs', late: 330, area: 'Outside', every: [1, 'y'], on: [[10, 1]], who: 'Pro', min: 90, cost: [150, 350], how: 'Before winter storms.' },
     ],
     other: [],
   };
@@ -155,8 +155,8 @@
     { k: 'brakelube', t: 'Clean and lubricate brake calipers (salted roads)', area: 'Car', every: [1, 'y'], mi: 12500, on: [[4, 1]], who: 'Shop', min: 60, cost: [80, 200], how: 'Tesla recommends this yearly where roads are salted, since EV brakes get little use and can seize.', when: (c, x) => c.fuel === 'ev' && x.cold },
     { k: 'coolant', t: 'Replace engine coolant', area: 'Car', every: [10, 'y'], mi: 100000, who: 'Shop', min: 60, cost: [100, 200], how: 'Many newer cars go 100,000 miles first, then every 50,000.', when: (c) => c.fuel !== 'ev' },
     { k: 'plugs', t: 'Replace spark plugs', area: 'Car', every: [10, 'y'], mi: 100000, who: 'Shop', min: 90, cost: [150, 400], how: '', when: (c) => c.fuel !== 'ev' },
-    { k: 'wipers', t: 'Replace wiper blades, top up washer fluid', area: 'Car', every: [1, 'y'], on: [[10, 15]], who: 'DIY', min: 15, cost: [20, 60], how: 'Use winter washer fluid.' },
-    { k: 'battery', t: 'Test the 12-volt battery before winter', area: 'Car', every: [1, 'y'], on: [[10, 15]], who: 'Shop', min: 15, cost: [0, 0], how: 'Most parts stores test for free. Batteries last 3 to 5 years.', when: (c, x) => c.fuel !== 'ev' && x.cold },
+    { k: 'wipers', t: 'Replace wiper blades, top up washer fluid', late: 150, area: 'Car', every: [1, 'y'], on: [[10, 15]], who: 'DIY', min: 15, cost: [20, 60], how: 'Use winter washer fluid.' },
+    { k: 'battery', t: 'Test the 12-volt battery before winter', late: 120, area: 'Car', every: [1, 'y'], on: [[10, 15]], who: 'Shop', min: 15, cost: [0, 0], how: 'Most parts stores test for free. Batteries last 3 to 5 years.', when: (c, x) => c.fuel !== 'ev' && x.cold },
     { k: 'snowtires-on', t: 'Put on winter tires', area: 'Car', every: [1, 'y'], on: [[11, 15]], who: 'Shop', min: 60, cost: [0, 120], how: '', when: (c) => c.winterTires },
     { k: 'snowtires-off', t: 'Take off winter tires', area: 'Car', every: [1, 'y'], on: [[4, 1]], who: 'Shop', min: 60, cost: [0, 120], how: '', when: (c) => c.winterTires },
     { k: 'inspect', t: 'State inspection', area: 'Car', every: [2, 'y'], who: 'Inspection station', min: 60, cost: [0, 0], how: 'New Jersey: every 2 years, can be done up to 2 months before the sticker date. Electric cars are exempt.', anchor: (c) => asDate(c.inspDue), when: (c) => !!asDate(c.inspDue) },
@@ -190,6 +190,17 @@
     c.sort(); return c.find((x) => x > after) || c[c.length - 1];
   }
 
+  // The latest season date on or before "today" for a task with an "on" list.
+  function lastOn(on, today) {
+    const y = pd(today).getFullYear(); const c = [];
+    for (let yy = y - 1; yy <= y; yy++) on.forEach(([m, d]) => c.push(yy + '-' + pad2(m) + '-' + pad2(d)));
+    return c.sort().filter((x) => x <= today).pop() || '';
+  }
+  // Skipping once: the date the task comes back.
+  const skipDate = (t, today) => (t.on ? nextOn(t.on, t.due > today ? t.due : today) : stepDue(today, t.every));
+  // "Don't know when": still worth doing now when its season only just passed. late = days after the season date (45 unless the task says more).
+  const stillInSeason = (t, today) => !!t.on && days(lastOn(t.on, today), today) <= (t.late || 45);
+
   function lastLog(S, key) {
     let best = null;
     (S.log || []).forEach((l) => { if (Array.isArray(l.tasks) && l.tasks.includes(key) && isDate(l.date) && (!best || l.date > best.date)) best = l; });
@@ -200,6 +211,8 @@
   function plan(S, today) {
     const p = S.profile || {};
     const ctx = { cold: climateCold(p), pets: p.pets === 'yes' };
+    // The day this plan began. A seasonal task that comes due after it stays due until it is done or skipped.
+    const since = isDate(p.since) && p.since < today ? p.since : today;
     const items = (S.items || []).filter((i) => !i.retired);
     ctx.hasFurnace = items.some((i) => i.cat === 'furnace' || i.cat === 'heatpump');
     const out = [];
@@ -210,7 +223,7 @@
       if (Array.isArray(ch.every) && ch.every[0] > 0) every = ch.every;
       const t = {
         key, tpl: tpl.k, title: ch.title || tpl.t, area: tpl.area, target: target.type, targetId: target.id || '', targetName: target.name || 'House',
-        every, on: ch.every ? null : tpl.on || null, mi: ch.mi != null ? +ch.mi || 0 : tpl.mi || 0, who: tpl.who, min: tpl.min, cost: tpl.cost, how: tpl.how || '',
+        every, on: ch.every ? null : tpl.on || null, mi: ch.mi != null ? +ch.mi || 0 : tpl.mi || 0, who: tpl.who, min: tpl.min, cost: tpl.cost, how: tpl.how || '', late: tpl.late || 0,
         off: !!ch.off, custom: !!tpl.custom, once: !!tpl.once, note: ch.note || '',
       };
       const last = lastLog(S, key);
@@ -224,7 +237,7 @@
       else if (anchor) { due = anchor; why = 'anchor'; }
       else if (tpl.since && tpl.since(p)) { due = stepDue(tpl.since(p), every); why = 'installed'; }
       else if (target.since && !t.on && stepDue(target.since, every) >= today) { due = stepDue(target.since, every); why = 'installed'; }
-      else if (t.on) { due = nextOn(t.on, addD(today, -31)); why = 'season'; if (due < today) due = today; }
+      else if (t.on) { due = nextOn(t.on, addD(since, -31)); why = 'season'; if (due < since) due = since; t.ask = !ch.asked && !t.off && stillInSeason(t, today); }
       else { due = today; why = 'new'; }
       // Miles: whichever comes first.
       if (t.mi && extra && extra.type === 'car') {
@@ -242,6 +255,8 @@
         const mDue = addD(today, Math.max(0, Math.round(t.milesLeft / per * 30.44)));
         if (why === 'new' || mDue < due) { due = mDue; why = why === 'new' ? 'miles' : why + '+miles'; }
       }
+      // Skipped once: wait for the next round, unless it was done after the skip.
+      if (isDate(ch.skipTo) && (!lastDone || !isDate(ch.skipAt) || lastDone < ch.skipAt)) { due = ch.skipTo; why = 'skip'; t.ask = false; delete t.dueMiles; delete t.milesLeft; }
       if (isDate(ch.snooze) && ch.snooze > due) { due = ch.snooze; t.snoozed = true; }
       t.due = due; t.why = why; t.isNew = why === 'new';
       const dd = days(today, due);
@@ -283,6 +298,6 @@
 
   const everyTxt = (e) => { const [n, u] = e; const w = { mo: 'month', y: 'year', w: 'week' }[u] || u; return n === 1 ? 'Every ' + w : 'Every ' + n + ' ' + w + 's'; };
 
-  const api = { CATS, HOUSE, ITEM, CAR, plan, estMiles, ageNote, everyTxt, coldFromZip, climateCold, nextOn, stepDue, addM, addD, days, asDate, isDate };
+  const api = { CATS, HOUSE, ITEM, CAR, plan, estMiles, ageNote, everyTxt, coldFromZip, climateCold, nextOn, lastOn, skipDate, stillInSeason, stepDue, addM, addD, days, asDate, isDate };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.HCLib = api;
 })(typeof self !== 'undefined' ? self : this);

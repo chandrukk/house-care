@@ -155,6 +155,8 @@
   // guide: what the job involves, ways to get it done, DIY steps and parts, and a rough local pro price (Google Search grounding).
   // pros: the top 2 local businesses that serve the ZIP (Google Maps grounding).
   const GMODEL_KEY = 'housecare-gemini-gmodel';
+  // Free lookups were last offered on the 2.5 models, so those are tried too.
+  const GMODELS = [...MODELS, 'gemini-2.5-flash-lite'];
   function loose(text) {
     const j = parseJson(text); if (j) return j;
     const s = String(text || ''), a = s.indexOf('{'), b = s.lastIndexOf('}');
@@ -165,10 +167,11 @@
   function aboutTxt(ctx) {
     return [ctx.thing ? 'It is for: ' + ctx.thing + '.' : '', ctx.where ? 'Where: ' + ctx.where + '.' : '', ctx.home ? 'The home: ' + ctx.home + '.' : '', ctx.note ? 'Owner note: ' + ctx.note + '.' : ''].filter(Boolean).join(' ');
   }
-  function guideBody(ctx) {
+  // plain: no web search, for keys whose plan does not include it.
+  function guideBody(ctx, plain) {
     const p = ['You help a homeowner with one maintenance or repair job. Today is ' + ctx.today + '. The home is in US ZIP code ' + ctx.zip + '.',
       'The job: "' + ctx.title + '"' + (ctx.kind === 'fix' ? ' (something that needs fixing).' : ' (routine maintenance).'), aboutTxt(ctx),
-      'Search the web for current local prices near that ZIP code. Then answer with ONLY one JSON object, no other text, in this shape:',
+      (plain ? 'Use what you know to give rough, typical prices for that area. Do not name any business.' : 'Search the web for current local prices near that ZIP code.') + ' Then answer with ONLY one JSON object, no other text, in this shape:',
       '{"summary":"1 or 2 plain sentences: what this job is and why it matters",',
       '"pro_does":"what a pro actually does on this visit, in 1 or 2 sentences",',
       '"options":[{"way":"short name of one way to get it done, e.g. Do it yourself, Gas station air pump, Tire shop, Local mechanic, Hire a pro","cost":"price as text like $0, $2, or $150 to $300","note":"one short line"}],',
@@ -177,7 +180,7 @@
       '"call_pro_when":"when to stop and call a pro, one line",',
       '"business_type":"the kind of local business to search for on a map to hire for this, e.g. air duct cleaning service, tire shop, plumber"}',
       'Rules: 2 to 4 options, cheapest first. Prices are rough ranges in US dollars for that area today; use 0 when free and leave pro_cost at 0 and 0 if no one would hire this out. Steps: at most 8, short and in order. If DIY is unsafe or needs a license, set ok to false and keep steps empty. Plain words, no brand promotion.'];
-    return { contents: [{ role: 'user', parts: [{ text: p.filter(Boolean).join('\n') }] }], tools: [{ google_search: {} }], generationConfig: { temperature: 0.3 } };
+    return { contents: [{ role: 'user', parts: [{ text: p.filter(Boolean).join('\n') }] }], ...(plain ? {} : { tools: [{ google_search: {} }] }), generationConfig: { temperature: 0.3 } };
   }
   function sources(meta) {
     const out = [], seen = {};
@@ -242,16 +245,23 @@
   // Grounded calls: the newest models may not offer Search or Maps on the free tier, so move on to the next model on 400 or 429.
   async function askGrounded(payload, key, store, fetchFn) {
     let saved = ''; try { saved = store && store.getItem(GMODEL_KEY) || ''; } catch (e) { }
-    const order = saved ? [saved, ...MODELS.filter((m) => m !== saved)] : MODELS;
+    const order = saved ? [saved, ...GMODELS.filter((m) => m !== saved)] : GMODELS;
     let last;
     for (const m of order) {
       try { const r = await callRaw(m, key, payload, fetchFn); try { store && store.setItem(GMODEL_KEY, m); } catch (e) { } return r; }
       catch (e) { last = e; const s = e.status; if (s === 401 || s === 403 || (s === 400 && /api key/i.test(e.message)) || !s) break; }
     }
-    throw friendly(last);
+    const err = friendly(last), st = last && last.status, msg = (last && last.message) || '';
+    err.keyBad = st === 401 || (st === 400 && /api key/i.test(msg)); err.offline = !st && /fetch|network|load/i.test(msg);
+    throw err;
   }
-  const looksLikeKey = (s) => /^AIza[0-9A-Za-z_-]{30,}$/.test(String(s || '').trim());
+  // A real Maps answer names its places. Without them the model may have made the businesses up.
+  const fromMaps = (meta) => ((meta && meta.groundingChunks) || []).some((c) => c && c.maps && c.maps.uri);
+  // Did the lookup itself fail (plan or model), rather than the key or the connection?
+  const lookupOnly = (e) => !!e && !e.keyBad && !e.offline;
+  // Google's older keys start with AIza, the newer ones with AQ.
+  const looksLikeKey = (s) => /^(AIza[0-9A-Za-z_-]{30,}|AQ\.[0-9A-Za-z_.-]{20,})$/.test(String(s || '').trim());
 
-  const api = { MODELS, labelBody, toLabel, docBody, toDoc, suggestBody, toSuggest, parseJson, shrink, toB64, ask, looksLikeKey, guideBody, toGuide, prosBody, toPros, askGrounded };
+  const api = { MODELS, labelBody, toLabel, docBody, toDoc, suggestBody, toSuggest, parseJson, shrink, toB64, ask, looksLikeKey, guideBody, toGuide, prosBody, toPros, askGrounded, fromMaps, lookupOnly };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.HCAI = api;
 })(typeof self !== 'undefined' ? self : this);
