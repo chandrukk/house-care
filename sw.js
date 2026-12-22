@@ -1,6 +1,6 @@
 // Offline support: serve the app shell from cache, refresh it in the background.
-const CACHE = 'house-care-v9';
-const SHELL = ['./', 'index.html', 'styles.css', 'library.js', 'voice-parse.js', 'ai.js', 'scan.js', 'weekend.js', 'recalls.js', 'ics.js', 'app.js', 'manifest.webmanifest', 'version.json',
+const CACHE = 'house-care-v10';
+const SHELL = ['./', 'index.html', 'styles.css', 'library.js', 'voice-parse.js', 'ai.js', 'scan.js', 'weekend.js', 'recalls.js', 'share.js', 'ics.js', 'app.js', 'manifest.webmanifest', 'version.json',
   'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png'];
 
 self.addEventListener('install', (e) => {
