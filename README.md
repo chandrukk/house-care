@@ -14,6 +14,7 @@ A proactive maintenance plan for your house and cars, on your phone. Describe yo
 | House | Every system and appliance with brand, model, serial, age and warranty. Snap the label and Gemini fills it in. Shows when an item is near the end of its usual life. "Replaced it" keeps the old one's history |
 | Scan a document | One Scan button on Home, the House tab, every appliance and every car. Take a photo of each page or pick a PDF: a receipt, invoice, service report, warranty, manual, home inspection report or car service paper. Gemini works out what it is and which appliance or car it is for (asking when there are two of a kind), then offers to log the work with its cost and the tasks it covers, set the warranty end with a reminder a month before, and turn the technician's advice into Fix list items, new tasks or new due dates (by date or miles). You check it all before it's saved |
 | Documents | Every scanned page or PDF is kept with its appliance, car or log entry, and can be opened later from there or from the House tab |
+| Weekend list | Pick 30 minutes to half a day on Home and get the due jobs that matter most, grouped by place, with one shopping list. Swap jobs out, log the finished ones in one tap. Pro jobs are grouped into one visit per trade |
 | Get it done | Tap any task or repair for "How to do it" (what the job involves, ways to get it done, a rough local pro price for your ZIP, and DIY steps with tools and parts on request) or "Find 2 local pros" (top-rated businesses within about 40 minutes, from Google Maps, with Call, Map and Save to Vendors). Only looked up when you tap, then kept on the phone. If your Gemini plan has no web or Maps lookups, you get rough estimates and a Google Maps search link instead |
 | Log | Work done (with parts, labor, receipt photo), a Fix list for things that broke, and appointments |
 | Voice | Tap the mic and say "pest guy came today, 120 dollars", "the kitchen faucet is leaking", or "plumber coming Friday at 10". The app fills in the form for you to check. Speech is turned into text by Safari and read by simple rules on the phone |
@@ -31,7 +32,7 @@ Open https://chandrukk.github.io/house-care/ in Safari, tap Share, then **Add to
 
 ## Code
 
-No build step. `library.js` (task library and plan engine), `voice-parse.js`, `ai.js` (Gemini), `scan.js` (scanning documents: the request, the answer check, matching and next steps), `ics.js` (calendar), `app.js` (screens).
+No build step. `library.js` (task library and plan engine), `voice-parse.js`, `ai.js` (Gemini), `scan.js` (scanning documents: the request, the answer check, matching and next steps), `weekend.js` (weekend list), `ics.js` (calendar), `app.js` (screens).
 
 ```
 python3 -m http.server 8000      # then open http://localhost:8000

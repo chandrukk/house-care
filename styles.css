@@ -143,3 +143,7 @@ nav .in{mask-image:linear-gradient(90deg,#000 calc(100% - 28px),transparent);-we
 .pages .x{position:absolute;top:2px;right:2px;width:28px;height:28px;border-radius:14px;border:0;background:rgba(0,0,0,.6);color:#fff;font-size:18px;line-height:28px;padding:0;cursor:pointer}
 .pages.big{flex-direction:column}
 .pages.big img{max-width:100%;border:1px solid var(--line);border-radius:10px}
+
+.wkrow{border-bottom:1px solid var(--line);padding:8px 0;gap:10px;align-items:center;flex-wrap:nowrap}
+.wkrow .ck{flex:1}
+.wkrow .btn{flex:none}
