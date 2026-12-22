@@ -12,6 +12,7 @@
     const last = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate(); d.setDate(Math.min(day, last)); return ymd(d);
   };
   const days = (a, b) => Math.round((pd(b) - pd(a)) / 864e5);
+  const monthEnd = (s) => { if (!s) return ''; const [y, m] = s.split('-').map(Number); return ymd(new Date(y, m, 0)); }; // stickers and cards run to the end of the month
   const isDate = (s) => /^\d{4}-\d{2}-\d{2}$/.test(s || '');
   // A year typed alone ("2019") counts as July 1 of that year.
   const asDate = (s) => { s = String(s || '').trim(); if (isDate(s)) return s; if (/^\d{4}-\d{2}$/.test(s)) return s + '-01'; if (/^(19|20)\d{2}$/.test(s)) return s + '-07-01'; return ''; };
@@ -159,8 +160,8 @@
     { k: 'battery', t: 'Test the 12-volt battery before winter', late: 120, area: 'Car', every: [1, 'y'], on: [[10, 15]], who: 'Shop', min: 15, cost: [0, 0], how: 'Most parts stores test for free. Batteries last 3 to 5 years.', when: (c, x) => c.fuel !== 'ev' && x.cold },
     { k: 'snowtires-on', t: 'Put on winter tires', area: 'Car', every: [1, 'y'], on: [[11, 15]], who: 'Shop', min: 60, cost: [0, 120], how: '', when: (c) => c.winterTires },
     { k: 'snowtires-off', t: 'Take off winter tires', area: 'Car', every: [1, 'y'], on: [[4, 1]], who: 'Shop', min: 60, cost: [0, 120], how: '', when: (c) => c.winterTires },
-    { k: 'inspect', t: 'State inspection', area: 'Car', every: [2, 'y'], who: 'Inspection station', min: 60, cost: [0, 0], how: 'New Jersey: every 2 years, can be done up to 2 months before the sticker date. Electric cars are exempt.', anchor: (c) => asDate(c.inspDue), when: (c) => !!asDate(c.inspDue) },
-    { k: 'register', t: 'Renew registration', area: 'Car', every: [1, 'y'], who: 'Online', min: 15, cost: [0, 0], how: 'The date is on your registration card.', anchor: (c) => asDate(c.regDue), when: (c) => !!asDate(c.regDue) },
+    { k: 'inspect', t: 'State inspection', area: 'Car', every: [2, 'y'], who: 'Inspection station', min: 60, cost: [0, 0], how: 'New Jersey: every 2 years, can be done up to 2 months before the sticker date. Electric cars are exempt.', anchor: (c) => monthEnd(asDate(c.inspDue)), when: (c) => !!asDate(c.inspDue) },
+    { k: 'register', t: 'Renew registration', area: 'Car', every: [1, 'y'], who: 'Online', min: 15, cost: [0, 0], how: 'The date is on your registration card.', anchor: (c) => monthEnd(asDate(c.regDue)), when: (c) => !!asDate(c.regDue) },
   ];
 
   // Rough climate guess from a US ZIP: freezing winters unless it is in a warm southern area.
@@ -176,11 +177,18 @@
   function stepDue(from, e) { const [n, u] = e; return u === 'y' ? addM(from, n * 12) : u === 'w' ? addD(from, n * 7) : addM(from, n); }
 
   // Car miles today: last reading plus the monthly average since then.
-  function estMiles(car, today) {
+  function estMiles(car, today, usual) {
     const m = +car.miles || 0; if (!m) return 0;
     const at = isDate(car.milesAt) ? car.milesAt : today;
-    const per = +car.perMonth || 0;
+    const per = +car.perMonth || usual || 0;
     return Math.round(m + Math.max(0, days(at, today)) / 30.44 * per);
+  }
+
+  const USUAL = 1000; // miles a month when the owner has not said
+  // A guess at the odometer on a day, before or after the last reading. Only used to space mileage tasks.
+  function milesOn(car, date) {
+    const m = +car.miles || 0; if (!m) return 0;
+    return Math.max(0, Math.round(m + days(isDate(car.milesAt) ? car.milesAt : date, date) / 30.44 * (+car.perMonth || USUAL)));
   }
 
   // Next best-time date after "after" for a task with an "on" list. "minGap" days keeps two windows from landing together.
@@ -228,11 +236,15 @@
       };
       const last = lastLog(S, key);
       const lastDone = [last && last.date, isDate(ch.lastDone) ? ch.lastDone : ''].filter(Boolean).sort().pop() || '';
-      t.last = lastDone; t.lastMiles = last && +last.miles ? +last.miles : (+ch.lastMiles || 0);
+      t.last = lastDone; t.lastMiles = last && (+last.miles || +last.milesEst) || +ch.lastMiles || 0;
       let due = '', why = '';
       const anchor = tpl.anchor ? tpl.anchor(extra || p) : '';
       if (lastDone) {
-        due = t.on ? nextOn(t.on, addD(lastDone, Math.round(everyMonths(every) * 30.44 * 0.5))) : stepDue(lastDone, every); why = 'last';
+        // In season: the season nearest to a full round after the last time, so a job done every 2 or 3 years does not come back a year early.
+        const mo = everyMonths(every);
+        due = t.on ? nextOn(t.on, addD(lastDone, Math.round((mo >= 12 ? mo - 6 : mo * 0.5) * 30.44))) : stepDue(lastDone, every); why = 'last';
+        // A date printed on a sticker or card wins over counting from the last visit. Done up to 4 months early counts for that date.
+        if (anchor) { if (days(lastDone, anchor) > 120) { due = anchor; why = 'anchor'; } else if (lastDone <= anchor) due = monthEnd(stepDue(anchor, every)); }
       } else if (isDate(ch.firstDue)) { due = ch.firstDue; why = 'set'; }
       else if (anchor) { due = anchor; why = 'anchor'; }
       else if (tpl.since && tpl.since(p)) { due = stepDue(tpl.since(p), every); why = 'installed'; }
@@ -241,7 +253,7 @@
       else { due = today; why = 'new'; }
       // Miles: whichever comes first.
       if (t.mi && extra && extra.type === 'car') {
-        const car = extra.car, now = estMiles(car, today), per = +car.perMonth || 1000;
+        const car = extra.car, now = estMiles(car, today, USUAL), per = +car.perMonth || USUAL;
         if (t.lastMiles) {
           t.dueMiles = t.lastMiles + t.mi; t.milesLeft = t.dueMiles - now;
           if (per > 0) { const mDue = addD(today, Math.round(t.milesLeft / per * 30.44)); if (mDue < due) { due = mDue; why = why === 'new' ? 'miles' : why + '+miles'; } }
@@ -250,9 +262,9 @@
       // A date or odometer reading set from a document (technician's advice), until the task is next done after it was set.
       if (isDate(ch.dueBy) && (!lastDone || !isDate(ch.dueFrom) || lastDone <= ch.dueFrom)) { due = ch.dueBy; why = 'advice'; }
       if (extra && extra.type === 'car' && (+ch.dueMiles > 0 || +tpl.atMiles > 0) && (!lastDone || !isDate(ch.dueFrom) || lastDone <= ch.dueFrom || +tpl.atMiles > 0)) {
-        const car = extra.car, now = estMiles(car, today), per = +car.perMonth || 1000;
+        const car = extra.car, now = estMiles(car, today, USUAL), per = +car.perMonth || USUAL;
         t.dueMiles = +ch.dueMiles || +tpl.atMiles; t.milesLeft = t.dueMiles - now;
-        const mDue = addD(today, Math.max(0, Math.round(t.milesLeft / per * 30.44)));
+        const mDue = addD(today, Math.round(t.milesLeft / per * 30.44));
         if (why === 'new' || mDue < due) { due = mDue; why = why === 'new' ? 'miles' : why + '+miles'; }
       }
       // Skipped once: wait for the next round, unless it was done after the skip.
@@ -298,6 +310,6 @@
 
   const everyTxt = (e) => { const [n, u] = e; const w = { mo: 'month', y: 'year', w: 'week' }[u] || u; return n === 1 ? 'Every ' + w : 'Every ' + n + ' ' + w + 's'; };
 
-  const api = { CATS, HOUSE, ITEM, CAR, plan, estMiles, ageNote, everyTxt, coldFromZip, climateCold, nextOn, lastOn, skipDate, stillInSeason, stepDue, addM, addD, days, asDate, isDate };
+  const api = { CATS, HOUSE, ITEM, CAR, plan, estMiles, milesOn, ageNote, everyTxt, coldFromZip, climateCold, nextOn, lastOn, skipDate, stillInSeason, stepDue, addM, addD, days, asDate, isDate };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.HCLib = api;
 })(typeof self !== 'undefined' ? self : this);

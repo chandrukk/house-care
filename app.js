@@ -1,5 +1,5 @@
 {
-const APP_VERSION='2026-12-22 (v8)';
+const APP_VERSION='2026-12-22 (v9)';
 const TZ='America/New_York';
 const L=HCLib,V=HCVoice,AI=HCAI,IC=HCIcs,SC=HCScan,WK=HCWeekend,RC=HCRecalls;
 const TABS=[['home','Home'],['plan','Plan'],['house','House'],['cars','Cars'],['log','Log'],['vendors','Vendors'],['costs','Costs'],['settings','Settings']];
@@ -32,7 +32,7 @@ function norm(x){
   o.profile=o.profile&&typeof o.profile==='object'&&!Array.isArray(o.profile)?Object.fromEntries(Object.entries(o.profile).filter(([k])=>/^[a-zA-Z_]{1,20}$/.test(k)).map(([k,v])=>[k,typeof v==='boolean'?v:s_(v,80)])):{setup:false};if(o.profile.photo)o.profile.photo=id_(o.profile.photo);if(o.profile.setup&&!D.test(o.profile.since||''))o.profile.since=todayS();
   o.items=arr(o.items).map(i=>({id:id_(i.id)||uid(),cat:own(L.CATS,i.cat)?i.cat:'other',name:s_(i.name,60),brand:s_(i.brand,40),model:s_(i.model,40),serial:s_(i.serial,40),installed:s_(i.installed,10),warranty:D.test(i.warranty||'')?i.warranty:'',location:s_(i.location,40),size:s_(i.size,30),notes:s_(i.notes,500),manual:/^https?:\/\//.test(i.manual||'')?s_(i.manual,300):'',photo:id_(i.photo),retired:D.test(i.retired||'')?i.retired:''}));
   o.cars=arr(o.cars).map(c=>({id:id_(c.id)||uid(),name:s_(c.name,40),make:s_(c.make,30),model:s_(c.model,30),year:s_(c.year,4),fuel:['gas','hybrid','ev'].includes(c.fuel)?c.fuel:'gas',miles:Math.max(0,Math.round(num(c.miles))),milesAt:D.test(c.milesAt||'')?c.milesAt:'',perMonth:Math.max(0,Math.round(num(c.perMonth))),inspDue:s_(c.inspDue,10),regDue:s_(c.regDue,10),winterTires:!!c.winterTires,notes:s_(c.notes,300)}));
-  o.log=arr(o.log).filter(l=>D.test(l.date||'')).map(l=>({id:id_(l.id)||uid(),date:l.date,title:s_(l.title,120),targetType:['house','item','car'].includes(l.targetType)?l.targetType:'house',targetId:id_(l.targetId),tasks:Array.isArray(l.tasks)?l.tasks.map(t=>String(t??'').replace(/[^A-Za-z0-9_:-]/g,'').slice(0,60)).slice(0,20):[],vendorId:id_(l.vendorId),parts:Math.max(0,num(l.parts)),labor:Math.max(0,num(l.labor)),cost:Math.max(0,num(l.cost)),miles:Math.max(0,Math.round(num(l.miles))),notes:s_(l.notes,1000),photo:id_(l.photo),fixId:id_(l.fixId)}));
+  o.log=arr(o.log).filter(l=>D.test(l.date||'')).map(l=>({id:id_(l.id)||uid(),date:l.date,title:s_(l.title,120),targetType:['house','item','car'].includes(l.targetType)?l.targetType:'house',targetId:id_(l.targetId),tasks:Array.isArray(l.tasks)?l.tasks.map(t=>String(t??'').replace(/[^A-Za-z0-9_:-]/g,'').slice(0,60)).slice(0,20):[],vendorId:id_(l.vendorId),parts:Math.max(0,num(l.parts)),labor:Math.max(0,num(l.labor)),cost:Math.max(0,num(l.cost)),miles:Math.max(0,Math.round(num(l.miles))),milesEst:Math.max(0,Math.round(num(l.milesEst))),notes:s_(l.notes,1000),photo:id_(l.photo),fixId:id_(l.fixId)}));
   o.vendors=arr(o.vendors).map(v=>({id:id_(v.id)||uid(),name:s_(v.name,60),trade:own(TRADES,v.trade)?v.trade:'other',phone:s_(v.phone,30),email:s_(v.email,80),notes:s_(v.notes,500)}));
   o.appts=arr(o.appts).filter(a=>D.test(a.date||'')).map(a=>({id:id_(a.id)||uid(),date:a.date,time:T.test(a.time||'')?a.time:'',title:s_(a.title,100),vendorId:id_(a.vendorId),notes:s_(a.notes,500),done:!!a.done}));
   o.fixes=arr(o.fixes).map(f=>({id:id_(f.id)||uid(),title:s_(f.title,120),priority:['urgent','soon','later','normal'].includes(f.priority)?f.priority:'soon',status:['open','scheduled','done'].includes(f.status)?f.status:'open',targetType:['house','item','car'].includes(f.targetType)?f.targetType:'house',targetId:id_(f.targetId),vendorId:id_(f.vendorId),location:s_(f.location,60),notes:s_(f.notes,1000),created:D.test(f.created||'')?f.created:todayS(),done:D.test(f.done||'')?f.done:''}));
@@ -46,12 +46,16 @@ function norm(x){
   o.rev=Math.max(0,parseInt(o.rev,10)||0);
   return o;
 }
-let saveTimer=null,dirty=false;
+let saveTimer=null,dirty=false,lastRaw=null;
+// Another tab saved something newer: take it over, so this tab does not write its old copy on top.
+function syncIn(){if(dirty)return;let r=null;try{r=localStorage.getItem(KEY)}catch(e){}if(!r||r===lastRaw)return;
+  try{S=norm(JSON.parse(r))}catch(e){return}lastRaw=r;planCache=null;refresh()}
 function save(){dirty=true;S.rev++;clearTimeout(saveTimer);saveTimer=setTimeout(flushNow,400);feedSoon()}
-function flushNow(){if(saveTimer){clearTimeout(saveTimer);saveTimer=null}if(!dirty)return;try{localStorage.setItem(KEY,JSON.stringify(S));dirty=false}catch(e){toast('Could not save on this phone. Storage may be full.')}}
-addEventListener('pagehide',flushNow);document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')flushNow();else{checkUpdate();render();feedStale();recallAuto()}});
+function flushNow(){if(saveTimer){clearTimeout(saveTimer);saveTimer=null}if(!dirty)return;try{const r=JSON.stringify(S);localStorage.setItem(KEY,r);lastRaw=r;dirty=false}catch(e){toast('Could not save on this phone. Storage may be full.')}}
+addEventListener('pagehide',flushNow);document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')flushNow();else{syncIn();checkUpdate();refresh();feedStale();recallAuto()}});
+addEventListener('storage',e=>{if(e.key===KEY)syncIn()});
 function loadLocal(){let r=null;try{r=localStorage.getItem(KEY)}catch(e){}
-  if(r){try{const raw=JSON.parse(r);S=norm(raw);if(S.profile.since!==((raw&&raw.profile)||{}).since)dirty=true,flushNow()}catch(e){try{localStorage.setItem(KEY+'-damaged-'+Date.now(),r)}catch(x){}S=BLANK();loadErr='Your saved data could not be read, so it was set aside on this phone. Restore a backup in Settings.'}}}
+  if(r){try{const raw=JSON.parse(r);S=norm(raw);lastRaw=r;if(S.profile.since!==((raw&&raw.profile)||{}).since)dirty=true,flushNow()}catch(e){try{localStorage.setItem(KEY+'-damaged-'+Date.now(),r)}catch(x){}S=BLANK();loadErr='Your saved data could not be read, so it was set aside on this phone. Restore a backup in Settings.'}}}
 
 /* ---------- photos (IndexedDB, not in backups) ---------- */
 let idb=null;
@@ -90,10 +94,17 @@ function foundKey(){try{for(let i=0;i<localStorage.length;i++){const k=localStor
 function toast(t){const el=$('toast');el.textContent=t;el.hidden=false;clearTimeout(toast.t);toast.t=setTimeout(()=>{el.hidden=true;const m=$('dmsg');if(m)m.remove()},3200);
   // An open dialog sits above everything else on the page, so the message is shown inside it too.
   if(dlg.open){let m=$('dmsg');if(!m){m=document.createElement('div');m.id='dmsg';m.className='dmsg';m.setAttribute('role','status');dlgb.prepend(m)}m.textContent=t}}
-function openDlg(h){dlgb.innerHTML=h;try{if(!dlg.open)dlg.showModal()}catch(e){dlg.setAttribute('open','')}dlgb.scrollTop=0;showPhotos()}
+// What is typed but not saved yet, in the open form or on the page. Nothing may redraw or close over it by accident.
+let dlgTouched=false,mainTouched=false;
+const formId=()=>{const f=dlgb.querySelector('form[data-form]');return f?f.dataset.form+'|'+(f.dataset.id||''):''};
+['input','change'].forEach(n=>document.addEventListener(n,e=>{const el=e.target;if(!el.matches||!el.matches('input,textarea,select'))return;if(main.contains(el)){mainTouched=true;if(el.dataset.rv&&docReview)(docReview.ticks=docReview.ticks||{})[el.dataset.rv+'|'+el.dataset.i]=el.checked}else if(dlg.contains(el)&&el.closest('form[data-form]'))dlgTouched=true},true));
+const unsaved=()=>dlgTouched||!!(scan&&(scan.busy||scan.rv||scan.pages.length));
+function refresh(){if(!mainTouched)render()}
+function openDlg(h){const was=dlg.open&&dlgTouched?formId():'';dlgb.innerHTML=h;if(!was||was!==formId())dlgTouched=false;try{if(!dlg.open)dlg.showModal()}catch(e){dlg.setAttribute('open','')}dlgb.scrollTop=0;showPhotos()}
 function closeDlg(){try{dlg.close()}catch(e){dlg.removeAttribute('open')}}
-dlg.addEventListener('click',e=>{if(e.target===dlg)closeDlg()});
-dlg.addEventListener('close',()=>{if(rec){try{rec.stop()}catch(e){}}safeRender()});
+dlg.addEventListener('click',e=>{if(e.target!==dlg)return;if(unsaved())return toast('Not saved yet. Tap Save or Cancel.');closeDlg()});
+dlg.addEventListener('cancel',e=>{if(unsaved()&&!confirm('Close without saving?'))e.preventDefault()});
+dlg.addEventListener('close',()=>{if(rec){try{rec.stop()}catch(e){}}if(dlg.open)return;dlgTouched=false;scan=null;if(!mainTouched)safeRender()});
 function setTab(t){tab=t;try{history.replaceState(null,'','#'+t)}catch(e){}render();scrollTo(0,0)}
 function render(){
   $('today').textContent=pd(todayS()).toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric'});
@@ -104,7 +115,7 @@ function render(){
   if(editing||(!S.profile.setup&&['home','plan','house'].includes(tab)))h+=vSetup();
   else h+=({home:vHome,plan:vPlan,house:vHouse,cars:vCars,log:vLog,vendors:vVendors,costs:vCosts,settings:vSettings}[tab]||vHome)();
   h+=`<p class="sub foot">House Care ${APP_VERSION}</p>`;
-  main.innerHTML=h;$('fab').hidden=!S.profile.setup;showPhotos();
+  main.innerHTML=h;mainTouched=false;$('fab').hidden=!S.profile.setup;showPhotos();
   try{const cur=document.querySelector('nav [aria-current=page]');if(cur)cur.scrollIntoView({block:'nearest',inline:'nearest'})}catch(e){}
 }
 function safeRender(){try{render()}catch(e){console.error(e);main.innerHTML='<div class="note warn">Something went wrong showing this page. Your data is safe. Try another tab, or reload the app.</div>'}}
@@ -157,7 +168,7 @@ function dWeekend(){if(!wk)return;const w=WK.weekend(P(),S,{mins:wk.mins,skip:wk
   ${w.pros.length?`<h3>For a pro: one visit per trade</h3><div class="list">${w.pros.map(pro).join('')}</div>`:''}
   <div class="row end"><button class="btn" data-act="close">Close</button></div>`)}
 function wkDone(){const ts=wk.w.jobs.filter(t=>wk.ticked.has(t.key));if(!ts.length)return toast('Tick the ones you finished first');const d=todayS();
-  ts.forEach(t=>{S.log.push({id:uid(),date:d,title:t.title,targetType:t.target,targetId:t.targetId,tasks:[t.key],vendorId:'',parts:0,labor:0,cost:0,miles:t.target==='car'?L.estMiles(car(t.targetId)||{},d):0,notes:'',photo:'',fixId:''});
+  ts.forEach(t=>{S.log.push({id:uid(),date:d,title:t.title,targetType:t.target,targetId:t.targetId,tasks:[t.key],vendorId:'',parts:0,labor:0,cost:0,miles:0,milesEst:t.target==='car'?L.milesOn(car(t.targetId)||{},d):0,notes:'',photo:'',fixId:''});
     const c=S.tasks[t.key];if(c){delete c.snooze;delete c.firstDue;delete c.skipTo;delete c.skipAt}});
   S=norm(S);save();wk=null;closeDlg();render();toast('Logged '+ts.length+(ts.length===1?' job':' jobs')+'. Add costs in the Log if you like.')}
 
@@ -264,22 +275,28 @@ function helpSave(i){const h=helpNow;if(!h)return;const p=h.r.pros[+i];if(!p)ret
 
 /* ---------- log entries ---------- */
 function lRow(l){return `<button class="item" data-act="entry" data-id="${esc(l.id)}"><span class="bar"></span><span><span class="ti">${esc(l.title||'Work done')}</span><span class="me"><span>${fmtD(l.date)}</span>${l.targetType!=='house'?`<span class="tag">${esc(targetName(l.targetType,l.targetId))}</span>`:''}${l.vendorId?`<span>${esc(vendorName(l.vendorId))}</span>`:''}${costOf(l)?`<span><b>${money(costOf(l))}</b></span>`:''}</span></span></button>`}
-function targetOpts(sel){const o=[['house:','House']];S.items.filter(i=>!i.retired).forEach(i=>o.push(['item:'+i.id,itemName(i)]));S.cars.forEach(c=>o.push(['car:'+c.id,carName(c)]));return o.map(([v,n])=>`<option value="${v}" ${v===sel?'selected':''}>${esc(n)}</option>`).join('')}
+function targetOpts(sel){const o=[['house:','House']];S.items.filter(i=>!i.retired).forEach(i=>o.push(['item:'+i.id,itemName(i)]));S.cars.forEach(c=>o.push(['car:'+c.id,carName(c)]));
+  // An old record keeps the appliance or car it was about, even when that one was replaced or removed.
+  if(sel&&!o.some(x=>x[0]===sel)){const [tt,ti]=sel.split(':'),i=tt==='item'&&item(ti);if(ti)o.push([sel,i?itemName(i)+' (replaced)':tt==='car'?'A car you removed':'An appliance you removed'])}
+  return o.map(([v,n])=>`<option value="${v}" ${v===sel?'selected':''}>${esc(n)}</option>`).join('')}
 function vendorOpts(sel){return `<option value="">None or myself</option>`+S.vendors.map(v=>`<option value="${esc(v.id)}" ${v.id===sel?'selected':''}>${esc(v.name)} (${esc(TRADES[v.trade])})</option>`).join('')+`<option value="__new">+ New vendor...</option>`}
 // The log form. e: existing entry or a draft {date,title,targetType,targetId,tasks,vendorId,cost,miles,notes,fixId}
 let draftPhoto=null;
-function dEntry(e,isNew){draftPhoto=null;
+// A task's name even when it is no longer on the plan (a finished one-time task, or one of a replaced appliance).
+function taskTitle(k){const t=taskBy(k);if(t)return t.title;const c=S.custom.find(x=>'c:'+x.id===k);if(c)return c.title;const [a]=k.split(':'),x=[...L.HOUSE,...L.CAR,...Object.values(L.ITEM).flat()].find(y=>y.k===a);return x?x.t:'A task no longer on the plan'}
+function dEntry(e,isNew,keepPhoto){if(!keepPhoto)draftPhoto=null;
   const tsel=(e.targetType||'house')+':'+(e.targetId||'');
   const ts=P().filter(t=>t.target===(e.targetType||'house')&&(t.targetId||'')===(e.targetId||''));
+  const shown=ts.filter(t=>t.status!=='off'||(e.tasks||[]).includes(t.key)).map(t=>[t.key,t.title]);(e.tasks||[]).forEach(k=>{if(!shown.some(x=>x[0]===k))shown.push([k,taskTitle(k)])});
   openDlg(`<h2>${isNew?'Log work done':'Work done'}</h2><form data-form="entry" data-id="${esc(e.id||'')}" class="sect">
   <label>What was done<input name="title" required value="${esc(e.title||'')}" placeholder="Furnace tune-up, pest visit..."></label>
   <div class="row"><label style="flex:1">Date<input name="date" type="date" required value="${esc(e.date||todayS())}" max="${todayS()}"></label><label style="flex:1">For<select name="target" data-act="etarget">${targetOpts(tsel)}</select></label></div>
-  <fieldset class="tasks"><legend>Tasks this covers</legend>${ts.length?ts.filter(t=>t.status!=='off').map(t=>`<label class="ck"><input type="checkbox" name="task" value="${esc(t.key)}" ${(e.tasks||[]).includes(t.key)?'checked':''}> ${esc(t.title)}</label>`).join(''):'<span class="sub">No planned tasks for this one.</span>'}</fieldset>
+  <fieldset class="tasks"><legend>Tasks this covers</legend>${shown.length?shown.map(([k,n])=>`<label class="ck"><input type="checkbox" name="task" value="${esc(k)}" ${(e.tasks||[]).includes(k)?'checked':''}> ${esc(n)}</label>`).join(''):'<span class="sub">No planned tasks for this one.</span>'}</fieldset>
   <label>Who did it<select name="vendor">${vendorOpts(e.vendorId||'')}</select></label>
   <div class="row"><label style="flex:1">Parts $<input name="parts" inputmode="decimal" value="${e.parts||''}"></label><label style="flex:1">Labor $<input name="labor" inputmode="decimal" value="${e.labor||''}"></label><label style="flex:1">Total $<input name="cost" inputmode="decimal" value="${e.cost&&Math.abs(e.cost-((+e.parts||0)+(+e.labor||0)))>.001?e.cost:''}" placeholder="${(+e.parts||0)+(+e.labor||0)?'auto: '+((+e.parts||0)+(+e.labor||0)):'auto'}"></label></div>
-  ${(e.targetType||'house')==='car'?`<label>Odometer miles<input name="miles" inputmode="numeric" value="${e.miles||''}"></label>`:''}
+  ${(e.targetType||'house')==='car'?`<label>Odometer miles<input name="miles" inputmode="numeric" value="${e.miles||''}" placeholder="${(m=>m?'Leave blank if unsure (about '+m.toLocaleString()+')':'Leave blank if unsure')(L.milesOn(car(e.targetId)||{},e.date||todayS()))}"></label>`:''}
   <label>Notes<textarea name="notes" rows="2">${esc(e.notes||'')}</textarea></label>
-  <div class="row"><label class="btn sm" style="flex-direction:row">${e.photo?'Replace receipt photo':'Add receipt photo'}<input type="file" accept="image/*" id="rcpt" hidden></label><span class="sub" id="rcptst">${e.photo?'Receipt saved':''}</span></div>
+  <div class="row"><label class="btn sm" style="flex-direction:row">${e.photo?'Replace receipt photo':'Add receipt photo'}<input type="file" accept="image/*" id="rcpt" hidden></label><span class="sub" id="rcptst">${draftPhoto?'Receipt photo added':e.photo?'Receipt saved':''}</span></div>
   ${e.photo?`<img data-photo="${esc(e.photo)}" class="thumb" alt="Receipt" hidden>`:''}
   ${e.id?S.docs.filter(d=>d.logId===e.id).map(d=>`<p><button class="linkbtn" type="button" data-act="doc" data-id="${esc(d.id)}">Document: ${esc(d.title)}</button></p>`).join(''):''}
   <input type="hidden" name="fixId" value="${esc(e.fixId||'')}"><input type="hidden" name="apptId" value="${esc(e.apptId||'')}">
@@ -348,7 +365,7 @@ async function recallRun(show){if(rcBusy)return;rcBusy=true;rcTried=Date.now();i
     msg=!Object.keys(res.checked).length?'Could not reach the recall lists':m.fresh?nRec(m.fresh)+' found':show?'Nothing new':''}
   catch(e){console.error(e);msg='Could not check: '+e.message}
   finally{rcBusy=false}
-  if($('rcdlg')&&dlg.open)dRecalls();const a=document.activeElement;if(!(a&&a.matches('main input,main textarea,main select')))render();if(msg&&(show||!/^Could/.test(msg)))toast(msg)}
+  if($('rcdlg')&&dlg.open)dRecalls();const a=document.activeElement;if(!(a&&a.matches('main input,main textarea,main select')))refresh();if(msg&&(show||!/^Could/.test(msg)))toast(msg)}
 function recallAuto(){if(navigator.onLine&&Date.now()-rcTried>36e5&&RC.due(S,todayS()))recallRun(false)}
 function recallSet(key,st){const r=S.recalls.list.find(x=>x.key===key);if(!r)return;r.st=st;save();render();dRecalls()}
 function recallFix(key){const r=S.recalls.list.find(x=>x.key===key);if(!r)return;const f={id:uid(),title:s_('Recall: '+r.title,80),priority:r.flag?'urgent':'soon',status:'open',targetType:r.type,targetId:r.id,vendorId:'',location:'',notes:s_(`${r.src} recall ${r.num}. ${r.type==='car'?(r.ota?'May come as a software update. ':'')+'Book it with the dealer or service center, usually free.':'Follow the notice: '+r.url} ${r.remedy}`,480),created:todayS(),done:''};
@@ -514,7 +531,7 @@ function readItem(f){const fd=new FormData(f);const o={};['cat','name','brand','
 
 /* document review */
 function vDocReview(){const r=docReview;const pk=Object.entries(r.profile||{});
-  const ck=(sec,i,on,txt,sub)=>`<label class="ck rv"><input type="checkbox" data-rv="${sec}" data-i="${i}" ${on?'checked':''}> <span><b>${esc(txt)}</b>${sub?`<br><span class="sub">${esc(sub)}</span>`:''}</span></label>`;
+  const ck=(sec,i,on,txt,sub)=>`<label class="ck rv"><input type="checkbox" data-rv="${sec}" data-i="${i}" ${((r.ticks||{})[sec+'|'+i]??on)?'checked':''}> <span><b>${esc(txt)}</b>${sub?`<br><span class="sub">${esc(sub)}</span>`:''}</span></label>`;
   let h=`<div class="review"><h3>Check what Gemini found${r.source?' in '+esc(r.source):''}</h3><p class="sub">Untick anything wrong. Repairs marked Later start unticked. Nothing is saved until you tap Save.</p>`;
   if(pk.length)h+=`<h4>About the house</h4>`+pk.map(([k,v],i)=>ck('p',k,true,({built:'Year built',beds:'Bedrooms',baths:'Bathrooms',sqft:'Square feet',heat:'Heating',fuel:'Heating fuel',cool:'Cooling',basement:'Basement',water:'Water',sewer:'Sewer',roof:'Roof'}[k]||k)+': '+v,S.profile[k]&&S.profile[k]!==v?'Now: '+S.profile[k]:'')).join('');
   if(r.items.length)h+=`<h4>Systems and appliances (${r.items.length})</h4>`+r.items.map((x,i)=>ck('i',i,true,(x.name||L.CATS[x.cat].name),[x.brand,x.model,x.installed&&'from '+x.installed,x.location,x.dup&&'You already have one of these: ticking adds its details to it'].filter(Boolean).join(' · '))).join('');
@@ -565,7 +582,7 @@ async function scanAdd(files){if(!scan)return;const t=$('scantext');if(t)scan.te
   const tot=scan.pages.reduce((a,p)=>a+p.blob.size,0);if(tot>18e6){toast('That is over 18 MB in all. Remove a page or use a smaller PDF.')}
   renderScan()}
 function knownList(){return S.items.filter(i=>!i.retired).map(i=>itemName(i)+([i.brand,i.model].filter(Boolean).length?' ('+[i.brand,i.model].filter(Boolean).join(' ')+')':'')).concat(S.cars.map(c=>carName(c)+' (car: '+[c.year,c.make,c.model].filter(Boolean).join(' ')+')'))}
-async function storePages(){const ids=[];for(const p of scan.pages){ids.push(await putPhoto(p.blob))}return ids}
+async function storePages(){const ids=[],pages=scan.pages;for(const p of pages){ids.push(await putPhoto(p.blob))}return ids}
 async function scanRead(){if(!scan)return;const t=$('scantext');if(t)scan.text=t.value.trim();
   if(!scan.pages.length&&!scan.text)return toast('Add a photo, a PDF or some text first');
   if(!gKey())return scanKeep();
@@ -580,8 +597,8 @@ async function scanRead(){if(!scan)return;const t=$('scantext');if(t)scan.text=t
       prepReview(r,sc.title,ids.find((x,i)=>cur.pages[i].mime!=='application/pdf')||'');scan=null;closeDlg();setTab('house');return toast('Saved the report. Check what Gemini found under Documents.')}
     cur.rv=buildRv(sc);renderScan()}
   catch(e){if(scan===cur){cur.busy='';renderScan();toast(e.message)}}}
-async function scanKeep(){if(!scan)return;const cur=scan;if(!cur.pages.length)return toast('Add a photo or a PDF first');
-  const ids=await storePages();const d={id:uid(),title:'Document',kind:'other',date:todayS(),added:todayS(),targetType:cur.hint.type,targetId:cur.hint.id||'',logId:'',files:ids,notes:cur.text.slice(0,500)};S.docs.push(d);save();scan=null;render();dDoc(d.id);toast('Kept. Give it a name.')}
+async function scanKeep(){if(!scan||scan.keeping)return;const cur=scan;if(!cur.pages.length)return toast('Add a photo or a PDF first');
+  cur.keeping=true;const ids=await storePages();const d={id:uid(),title:'Document',kind:'other',date:todayS(),added:todayS(),targetType:cur.hint.type,targetId:cur.hint.id||'',logId:'',files:ids,notes:cur.text.slice(0,500)};S.docs.push(d);save();scan=null;render();dDoc(d.id);toast('Kept. Give it a name.')}
 function buildRv(sc){const m=SC.matchTarget(sc,S.items.filter(i=>!i.retired),S.cars,scan.hint);
   const work=!['manual','warranty','other'].includes(sc.kind)||sc.work.length>0||sc.total>0;
   return {sc,m,target:m.type==='new'?'new:':m.type+':'+(m.id||''),title:sc.title,date:sc.date||todayS(),log:work&&sc.kind!=='manual',cost:sc.total||(sc.parts+sc.labor)||'',parts:sc.parts||'',labor:sc.labor||'',vendor:sc.vendor.name,miles:sc.odometer||'',tasks:null,acts:null,keep:true,quote:sc.kind==='quote'||!!scan.hint.fixId,fix:null}}
@@ -776,7 +793,7 @@ function listen(){const SR=window.SpeechRecognition||window.webkitSpeechRecognit
   rec.onresult=e=>{let t='';for(let i=0;i<e.results.length;i++)t+=e.results[i][0].transcript;if(box)box.value=(base?base+' ':'')+t};
   rec.onerror=e=>{if(st)st.textContent=e.error==='not-allowed'?'The microphone is blocked. Allow it in Settings, Safari, Microphone, or type instead.':'Could not hear that. Try again or type it.'};
   rec.onend=()=>{rec=null;if(b)b.textContent='🎤 Talk';if(st&&/Listening/.test(st.textContent))st.textContent=box&&box.value?'Got it. Tap Next to check it.':''};rec.start()}catch(e){rec=null}}
-function fromVoice(text){const r=V.parse(text,{today:todayS(),vendors:S.vendors,items:S.items.filter(i=>!i.retired),cars:S.cars});
+function fromVoice(text){setTimeout(()=>{if(dlg.open)dlgTouched=true},0);const r=V.parse(text,{today:todayS(),vendors:S.vendors,items:S.items.filter(i=>!i.retired),cars:S.cars});
   if(r.kind==='fix')return dFix({title:r.title,priority:r.priority==='urgent'?'urgent':'soon',status:'open',targetType:r.targetType,targetId:r.targetId,vendorId:r.vendorId,notes:''},true);
   if(r.kind==='appt')return dAppt({title:r.title,date:r.date,time:r.time,vendorId:r.vendorId},true);
   // A log: tick tasks it likely covers (same target, words in common, or a vendor plan).
@@ -790,7 +807,7 @@ let updBusy=false;
 async function checkUpdate(){if(updBusy||!navigator.onLine)return;updBusy=true;
   try{const r=await fetch('version.json?t='+Date.now(),{cache:'no-store'});if(!r.ok)return;const v=(await r.json()).v;if(!v||v===APP_VERSION)return;
     let last=0;try{last=+sessionStorage.getItem('housecare-reloaded')||0}catch(e){}
-    if(Date.now()-last<60e3||dlg.open||(document.activeElement&&document.activeElement.matches('input,textarea,select'))){showUpd();return}
+    if(Date.now()-last<60e3||dlg.open||mainTouched||(document.activeElement&&document.activeElement.matches('input,textarea,select'))){showUpd();return}
     try{sessionStorage.setItem('housecare-reloaded',String(Date.now()))}catch(e){}flushNow();location.reload()}catch(e){}finally{updBusy=false}}
 function showUpd(){if($('updbar'))return;const b=document.createElement('button');b.id='updbar';b.className='updbar';b.textContent='A new version of House Care is ready. Tap to update.';b.onclick=()=>{flushNow();location.reload()};document.body.appendChild(b)}
 
@@ -798,7 +815,7 @@ function showUpd(){if($('updbar'))return;const b=document.createElement('button'
 function newVendorThen(sel){const name=prompt('Vendor name');if(!name||!name.trim()){sel.value='';return}const v={id:uid(),name:name.trim().slice(0,60),trade:'other',phone:'',email:'',notes:''};S.vendors.push(v);save();sel.insertAdjacentHTML('afterbegin','');sel.innerHTML=vendorOpts(v.id);toast('Vendor added. Add their phone on the Vendors tab.')}
 document.addEventListener('change',async ev=>{const el=ev.target;
   if(el.matches('select[name=vendor]')&&el.value==='__new')return newVendorThen(el);
-  if(el.dataset.act==='etarget'){const f=el.form;const d=readEntry(f);d.id=f.dataset.id;d.tasks=[];return dEntry(Object.assign({},S.log.find(l=>l.id===d.id)||{},d),!S.log.some(l=>l.id===d.id))}
+  if(el.dataset.act==='etarget'){const f=el.form;const d=readEntry(f);d.id=f.dataset.id;d.apptId=f.apptId.value;const was=S.log.find(l=>l.id===d.id);d.tasks=was&&was.targetType===d.targetType&&was.targetId===d.targetId?was.tasks:[];return dEntry(Object.assign({},was||{},d),!was,true)}
   if(el.id==='scancam'||el.id==='scanfile'){const fs=[...el.files];el.value='';if(fs.length)await scanAdd(fs);return}
   if(el.dataset.act==='sctarget'&&scan&&scan.rv){rvRead(el.form);scan.rv.target=el.value;scan.rv.tasks=null;scan.rv.acts=null;return renderScan()}
   if(el.dataset.act==='hq'){histPick(el.dataset.k,el.value);const row=el.closest('.hrow');if(row&&el.value)row.classList.add('donehq');return}
@@ -816,10 +833,19 @@ document.addEventListener('change',async ev=>{const el=ev.target;
     if(!confirm('Replace everything on this phone with this backup'+(/^\d{4}-\d{2}-\d{2}/.test(o.at||'')?' from '+o.at.slice(0,10):'')+'? It has '+nn.items.length+' items, '+nn.cars.length+' cars and '+nn.log.length+' log entries.')){el.value='';return}const keep=S;try{const nf=await restoreFiles(o.files);S=norm(o.data);if(/^\d{4}-\d{2}-\d{2}/.test(o.at||''))setBak({at:o.at.slice(0,10),later:''});render();save();toast('Backup restored'+(nf?' with '+nf+(nf===1?' photo or document':' photos and documents'):''))}catch(e){S=keep;render();toast('That backup could not be used')}}catch(e){toast('That is not a House Care backup file')}el.value='';return}
 });
 function prepReview(r,src,photo){const have=new Set(S.items.filter(i=>!i.retired).map(i=>i.cat));r.items.forEach(x=>x.dup=x.cat!=='other'&&have.has(x.cat));const lk=new Set(S.log.map(l=>l.date+'|'+l.title.toLowerCase()));r.history=r.history.filter(h=>!lk.has(h.date+'|'+h.title.toLowerCase()));r.source=src;r.photo=photo;docReview=r}
-document.addEventListener('submit',async ev=>{const f=ev.target,k=f.dataset.form;if(!k)return;ev.preventDefault();const fd=new FormData(f),t=todayS();
+function readFix(fd){const [tt,ti]=String(fd.get('target')||'house:').split(':');return {title:String(fd.get('title')).trim(),priority:String(fd.get('priority')),status:String(fd.get('status')),targetType:tt,targetId:ti||'',location:String(fd.get('location')||'').trim(),vendorId:String(fd.get('vendor')||'').replace('__new',''),notes:String(fd.get('notes')||'').trim()}}
+// Leaving an open repair for its quotes, a scan or the log form keeps what was typed in it.
+function keepFix(){const f=dlg.open&&dlgTouched&&dlgb.querySelector('form[data-form=fix]'),ex=f&&S.fixes.find(x=>x.id===f.dataset.id);if(!ex)return;const d=readFix(new FormData(f));if(!d.title)delete d.title;if(d.status==='done'&&ex.status!=='done')d.done=todayS();Object.assign(ex,d);dlgTouched=false;S=norm(S);save()}
+// One save at a time: a second tap while the first is still saving does nothing.
+const saving=new WeakSet();
+document.addEventListener('submit',async ev=>{const f=ev.target;if(!f.dataset.form)return;ev.preventDefault();if(saving.has(f))return;saving.add(f);const was=dlgTouched;dlgTouched=false;
+  try{await onSubmit(ev)}finally{saving.delete(f);if(f.isConnected&&dlg.contains(f))dlgTouched=was}});
+async function onSubmit(ev){const f=ev.target,k=f.dataset.form,fd=new FormData(f),t=todayS();
   if(k==='setup'){readSetup(f);if(setupStep<SQ.length-1){setupStep++;render();scrollTo(0,0)}else finishSetup();return}
   if(k==='entry'){const d=readEntry(f);if(!d.title)return toast('Say what was done');if(['parts','labor','cost','miles'].some(n=>f[n]&&String(f[n].value).trim()&&!/^\$?\s*[\d,]*\.?\d+$/.test(String(f[n].value).trim())))return toast('Amounts and miles need to be numbers');const ex=S.log.find(l=>l.id===f.dataset.id);
-    if(ex){Object.assign(ex,d);if(draftPhoto)ex.photo=draftPhoto}else S.log.push(Object.assign({id:uid(),photo:draftPhoto||''},d));
+    // With no reading typed, a guess is kept apart: it spaces the next visit but is never shown as the odometer.
+    d.milesEst=d.targetType==='car'&&!d.miles?L.milesOn(car(d.targetId)||{},d.date):0;
+    if(ex){const op=ex.photo;Object.assign(ex,d);if(draftPhoto){ex.photo=draftPhoto;dropPhoto(op)}}else S.log.push(Object.assign({id:uid(),photo:draftPhoto||''},d));draftPhoto=null;
     if(d.targetType==='car'&&d.miles){const c=car(d.targetId);if(c&&d.date>=(c.milesAt||'')&&d.miles>=c.miles){c.miles=d.miles;c.milesAt=d.date}}
     d.tasks.forEach(k=>{const c=S.tasks[k];if(c){delete c.snooze;delete c.firstDue;delete c.skipTo;delete c.skipAt}});
     if(d.fixId){const fx=S.fixes.find(x=>x.id===d.fixId);if(fx){fx.status='done';fx.done=d.date}}
@@ -834,7 +860,7 @@ document.addEventListener('submit',async ev=>{const f=ev.target,k=f.dataset.form
     const ld=String(fd.get('last')||'');if(ld)c.lastDone=ld;else delete c.lastDone;const nt=String(fd.get('note')||'').trim();if(nt)c.note=nt;else delete c.note;
     const cu=S.custom.find(x=>'c:'+x.id===kk);if(cu&&c.every){cu.every=c.every;if(L.stepDue('2026-01-01',c.every)<'2026-12-01')cu.on=null;delete c.every}
     save();toast('Saved');return dTask(kk)}
-  if(k==='fix'){const [tt,ti]=String(fd.get('target')||'house:').split(':');const d={title:String(fd.get('title')).trim(),priority:String(fd.get('priority')),status:String(fd.get('status')),targetType:tt,targetId:ti||'',location:String(fd.get('location')||'').trim(),vendorId:String(fd.get('vendor')||'').replace('__new',''),notes:String(fd.get('notes')||'').trim()};
+  if(k==='fix'){const d=readFix(fd);
     let ex=S.fixes.find(x=>x.id===f.dataset.id);if(ex){if(d.status==='done'&&ex.status!=='done')d.done=t;Object.assign(ex,d)}else{ex=Object.assign({id:uid(),created:t,done:d.status==='done'?t:''},d);S.fixes.push(ex)}
     S=norm(S);save();closeDlg();render();return toast('Saved')}
   if(k==='appt'){const d={title:String(fd.get('title')).trim(),date:String(fd.get('date')),time:String(fd.get('time')||''),vendorId:String(fd.get('vendor')||'').replace('__new',''),notes:String(fd.get('notes')||'').trim()};if(!D.test(d.date))return toast('Pick a date');
@@ -854,13 +880,14 @@ document.addEventListener('submit',async ev=>{const f=ev.target,k=f.dataset.form
   if(k==='rem'){S.settings.remindAt=String(fd.get('at')||'08:00');S.settings.digestDay=+fd.get('dd');S.settings.digestAt=String(fd.get('dt')||'18:00');S=norm(S);save();render();return toast('Saved')}
   if(k==='gkey'){const v=String(fd.get('k')||'').trim();if(!AI.looksLikeKey(v))return toast('That does not look like a Gemini key. It starts with AIza or AQ.');try{localStorage.setItem(KEYK,v)}catch(e){}render();return toast('Gemini key saved')}
   if(k==='feed'){const v=String(fd.get('t')||'').trim();if(!IC.looksLikeToken(v))return toast('That does not look like a GitHub token. It starts with ghp_ or github_pat_.');try{localStorage.setItem(TOKK,v);localStorage.setItem(FEEDK,JSON.stringify({}))}catch(e){}toast('Making your calendar...');if(await pushFeedNow())toast('Calendar ready. Tap Subscribe in Calendar.');else{try{localStorage.removeItem(FEEDK)}catch(e){}}render();return}
-});
+}
 document.addEventListener('click',async ev=>{const b=ev.target.closest('[data-tab],[data-act]');if(!b)return;
   if(b.dataset.tab){if(dlg.open)closeDlg();return setTab(b.dataset.tab)}
   const a=b.dataset.act,id=b.dataset.id,k=b.dataset.k,t=todayS();
   if(['etarget','hq','sctarget'].includes(a))return;
   if(b.tagName==='A')return;
   ev.preventDefault();
+  if(['qpick','qscan','qnew','quote','fixdone','doc'].includes(a))keepFix();
   switch(a){
   case 'close':return closeDlg();
   case 'task':return dTask(k);
@@ -878,7 +905,7 @@ document.addEventListener('click',async ev=>{const b=ev.target.closest('[data-ta
   case 'wkbook':{const g=wk.w.pros.find(x=>x[0]===b.dataset.t);if(!g)return;const v=S.vendors.find(x=>x.trade===g[0]);return dAppt({title:(TRADES[g[0]]||'Pro')+' visit',vendorId:v?v.id:'',notes:'To do: '+g[1].map(x=>x.title+(x.target==='car'?' ('+x.targetName+')':'')).join('; ')},true)}
   case 'digest':{const txt=IC.digest(P(),S.appts,t,x=>vendorName(x.vendorId));return openDlg(`<h2>Week ahead</h2><pre class="digest">${esc(txt)}</pre><div class="row">${navigator.share?'<button class="btn pri" data-act="share" data-t="'+esc(txt)+'">Send it</button>':''}<button class="btn" data-act="close">Close</button></div>`)}
   case 'share':try{await navigator.share({text:b.dataset.t})}catch(e){}return;
-  case 'done':{const tt=taskBy(k);if(!tt)return;const cu=S.custom.find(c=>'c:'+c.id===k);return dEntry({title:tt.title,date:t,targetType:tt.target,targetId:tt.targetId,tasks:[k],vendorId:cu?cu.vendorId:'',miles:tt.target==='car'?(L.estMiles(car(tt.targetId)||{},t)||''):''},true)}
+  case 'done':{const tt=taskBy(k);if(!tt)return;const cu=S.custom.find(c=>'c:'+c.id===k);return dEntry({title:tt.title,date:t,targetType:tt.target,targetId:tt.targetId,tasks:[k],vendorId:cu?cu.vendorId:''},true)}
   case 'snooze':return openDlg(`<h2>Snooze</h2><p class="sub">${esc(taskBy(k).title)}</p><div class="row">${[[7,'1 week'],[14,'2 weeks'],[30,'1 month'],[90,'3 months']].map(([d,n])=>`<button class="btn" data-act="snz" data-k="${esc(k)}" data-d="${d}">${n}</button>`).join('')}</div><div class="row end"><button class="btn" data-act="task" data-k="${esc(k)}">Back</button></div>`);
   case 'snz':{const tt=taskBy(k);chg(k).snooze=L.addD(tt.due>t?tt.due:t,+b.dataset.d);if(tt.status==='new')chg(k).firstDue=chg(k).snooze;save();closeDlg();render();return toast('Snoozed to '+fmtD(chg(k).snooze))}
   case 'skip':{const tt=taskBy(k);if(!tt)return;const c=chg(k);c.skipTo=L.skipDate(tt,t);c.skipAt=t;delete c.snooze;save();closeDlg();render();return toast('Skipped. Next due '+fmtD(c.skipTo))}

@@ -11,6 +11,11 @@
   const WD = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
   const NUMW = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, fifteen: 15, twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90, hundred: 100 };
 
+  const COUNT = '(\\d+|an?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|(?:a )?couple(?: of)?)';
+  const MON = '(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)';
+  const AGO = new RegExp('\\b' + COUNT + '\\s+(day|week|month|year)s?\\s+ago\\b'), AHEAD = new RegExp('\\b(?:in\\s+' + COUNT + '\\s+(day|week|month)s?|' + COUNT + '\\s+(day|week|month)s?\\s+from\\s+(?:now|today))\\b');
+  const howMany = (w) => (/^an?$/.test(w) ? 1 : /couple/.test(w) ? 2 : num(w));
+
   // Trades, the words people use for them, and the item kinds they work on.
   const TRADES = [
     ['pest', /\b(pest|exterminator|bug|termite|ants?|mice|mouse|rodent)s?\b/],
@@ -42,27 +47,26 @@
     let m;
     if (/\bday before yesterday\b/.test(t)) return { date: addD(today, -2), past: true };
     if (/\byesterday\b/.test(t)) return { date: addD(today, -1), past: true };
-    if (/\btomorrow\b/.test(t)) return { date: addD(today, 1), future: true };
+    if ((m = t.match(AGO))) return { date: shift(today, -howMany(m[1]), m[2]), past: true };
+    if ((m = t.match(AHEAD))) return { date: shift(today, howMany(m[1] || m[3]), m[2] || m[4]), future: true, sure: true };
+    if (/\bday after tomorrow\b/.test(t)) return { date: addD(today, 2), future: true, sure: true };
+    if (/\btomorrow\b/.test(t)) return { date: addD(today, 1), future: true, sure: true };
     if (/\b(today|this morning|this afternoon|tonight|just now)\b/.test(t)) return { date: today };
     if (/\blast week\b/.test(t)) return { date: addD(today, -7), past: true };
-    if (/\bnext week\b/.test(t)) return { date: addD(today, 7), future: true };
+    if (/\bnext week\b/.test(t)) return { date: addD(today, 7), future: true, sure: true };
     if (/\blast month\b/.test(t)) { const d = pd(today); d.setMonth(d.getMonth() - 1); return { date: ymd(d), past: true }; }
-    { const o = t.match(/\b(?:on )?the (\d{1,2})(?:st|nd|rd|th)\b/); if (o && +o[1] >= 1 && +o[1] <= 31) { const d = today.slice(0, 8) + pad2(+o[1]); return { date: d, dayOnly: true }; } }
-    if ((m = t.match(/\b(\d+|a|one|two|three|four|five|six)\s+(day|week|month)s?\s+ago\b/))) {
-      const n = m[1] === 'a' ? 1 : num(m[1]); const k = m[2];
-      if (k === 'day') return { date: addD(today, -n), past: true };
-      if (k === 'week') return { date: addD(today, -7 * n), past: true };
-      const d = pd(today); d.setMonth(d.getMonth() - n); return { date: ymd(d), past: true };
-    }
+    { const o = t.match(new RegExp('\\b(?:on )?the (\\d{1,2})(?:st|nd|rd|th)\\b(?!\\s+(?:of\\s+)?' + MON + '\\b)')); if (o && +o[1] >= 1 && +o[1] <= 31) { const d = today.slice(0, 8) + pad2(+o[1]); return { date: d, dayOnly: true }; } }
     if ((m = t.match(/\b(last|next|this|on)?\s*(sunday|monday|tuesday|wednesday|thursday|friday|saturday)\b/))) {
       const want = WD.indexOf(m[2]), now = pd(today).getDay();
       if (m[1] === 'last') { let back = (now - want + 7) % 7 || 7; return { date: addD(today, -back), past: true }; }
       let fwd = (want - now + 7) % 7; if (m[1] === 'next' && fwd === 0) fwd = 7;
-      return { date: addD(today, fwd), future: fwd > 0, wd: true };
+      return { date: addD(today, fwd), future: fwd > 0, wd: true, sure: m[1] === 'next' };
     }
-    const mre = new RegExp('\\b(' + MONTHS.map((x) => x.slice(0, 3)).join('|') + ')[a-z]*\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?(?:,?\\s+(\\d{4}))?\\b');
-    if ((m = t.match(mre))) {
-      const mo = MONTHS.findIndex((x) => x.startsWith(m[1])); const y0 = +today.slice(0, 4);
+    // "January 12" and "12 January" or "12th of January".
+    m = t.match(new RegExp('\\b' + MON + '\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?(?:,?\\s+(\\d{4}))?\\b'));
+    if (!m && (m = t.match(new RegExp('\\b(\\d{1,2})(?:st|nd|rd|th)?\\s+(?:of\\s+)?' + MON + '\\b\\.?(?:,?\\s+(\\d{4})\\b)?')))) m = [m[0], m[2], m[1], m[3]];
+    if (m && +m[2] >= 1 && +m[2] <= 31) {
+      const mo = MONTHS.findIndex((x) => x.startsWith(m[1].slice(0, 3))); const y0 = +today.slice(0, 4);
       let y = m[3] ? +m[3] : y0; let d = y + '-' + pad2(mo + 1) + '-' + pad2(+m[2]);
       return { date: d, explicitMonth: true, noYear: !m[3] };
     }
@@ -71,6 +75,13 @@
       return { date: y + '-' + pad2(+m[1]) + '-' + pad2(+m[2]), explicitMonth: true, noYear: !m[3] };
     }
     return null;
+  }
+
+  function shift(s, n, unit) {
+    if (unit === 'day') return addD(s, n);
+    if (unit === 'week') return addD(s, 7 * n);
+    const d = pd(s), day = d.getDate(); d.setDate(1); d.setMonth(d.getMonth() + n * (unit === 'year' ? 12 : 1));
+    d.setDate(Math.min(day, new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate())); return ymd(d);
   }
 
   function findTime(t) {
@@ -93,7 +104,7 @@
     if (m) return num(m[1]);
     m = t.match(/\b((?:(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|and|a)[\s-]*)+)\s*(dollars|bucks)\b/);
     if (m) { const n = num(m[1].replace(/\ba\b/, 'one')); if (n) return n; }
-    m = t.match(/\b(?:paid|cost|charged|for|was)\s+(\d[\d,]*(?:\.\d{1,2})?)\b(?!\s*(miles|mi|k\b|am|pm|:))/);
+    m = t.match(/\b(?:paid|cost|charged|for|was)\s+(\d[\d,]*(?:\.\d{1,2})?)\b(?!\s*(miles|mi\b|k\b|am\b|pm\b|a\.m|p\.m|:|\/|%|percent|times|(day|week|month|year|hour|hr|minute|min|gallon|inch|foot|feet)(e?s)?\b|(of )?(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b))/);
     if (m) return num(m[1]);
     return 0;
   }
@@ -103,6 +114,7 @@
     return 0;
   }
 
+  const says = (t, w) => lc(w).trim().length > 1 && new RegExp('(^|[^a-z0-9])' + lc(w).trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '($|[^a-z0-9])').test(t);
   const lc = (s) => String(s || '').toLowerCase();
   function parse(text, ctx) {
     const raw = String(text || '').trim(); const t = ' ' + lc(raw).replace(/[“”]/g, '"') + ' ';
@@ -116,7 +128,11 @@
     if (apptW.test(t) && !(/\bcame\b/.test(t))) out.kind = 'appt';
     else if (fixW.test(t) && !doneW.test(t)) out.kind = 'fix';
     else out.kind = 'log';
+    // Only a coming date and nothing done yet: "plumber in 2 weeks".
+    if (out.kind === 'log' && dt && dt.sure && !doneW.test(t)) out.kind = 'appt';
     if (dt) out.date = dt.date;
+    // Work already done on a plain weekday means the last one: "pest guy came Monday".
+    if (out.kind === 'log' && dt && dt.wd && dt.date > today) out.date = addD(dt.date, -7);
     if (out.kind === 'appt' && dt && dt.date < today && dt.wd) out.date = addD(dt.date, 7);
     if (out.kind === 'appt' && !dt) out.date = '';
     // A month and day said without a year: logs are in the past, appointments are ahead.
@@ -139,11 +155,12 @@
     const v = byName || (out.trade ? vs.find((x) => x.trade === out.trade) : null);
     if (v) { out.vendorId = v.id; if (!out.trade) out.trade = v.trade || ''; }
     // What: a car, then an item, else the house.
-    const car = (ctx.cars || []).find((c) => [c.name, c.make, c.model].filter(Boolean).some((w) => lc(w).length > 1 && t.includes(' ' + lc(w)) ));
+    const car = (ctx.cars || []).find((c) => [c.name, c.make, c.model].filter(Boolean).some((w) => says(t, w)));
     if (car || (out.trade === 'car' && (ctx.cars || []).length === 1)) { const c = car || ctx.cars[0]; out.targetType = 'car'; out.targetId = c.id; }
     else {
       const items = ctx.items || [];
-      let it = items.find((i) => i.name && i.name.length > 2 && t.includes(lc(i.name)));
+      // Whole words, longest name first, so a dishwasher is not taken for the washer.
+      let it = items.filter((i) => i.name && i.name.length > 2 && says(t, i.name)).sort((a, b) => b.name.length - a.name.length)[0];
       if (!it) { const kind = Object.keys(ITEMW).find((k) => ITEMW[k].test(t)); if (kind) it = items.find((i) => i.cat === kind); }
       if (it) { out.targetType = 'item'; out.targetId = it.id; }
     }
@@ -154,14 +171,15 @@
   // A short title: the sentence without dates, money and filler.
   function titleFrom(raw, o) {
     let s = ' ' + raw + ' ';
-    s = s.replace(/\$\s?\d[\d,]*(\.\d+)?/g, ' ').replace(/\b\d[\d,]*(\.\d+)?\s*(dollars|bucks|usd)\b/gi, ' ')
+    s = s.replace(new RegExp('\\b((it|that) was\\s+)?' + AGO.source, 'gi'), ' ').replace(new RegExp(AHEAD.source, 'gi'), ' ').replace(/\bday after tomorrow\b/gi, ' ')
+      .replace(new RegExp('\\b(on\\s+)?(the\\s+)?\\d{1,2}(st|nd|rd|th)?\\s+(of\\s+)?' + MON + '\\b(,?\\s+\\d{4})?', 'gi'), ' ')
+      .replace(/\$\s?\d[\d,]*(\.\d+)?/g, ' ').replace(/\b\d[\d,]*(\.\d+)?\s*(dollars|bucks|usd)\b/gi, ' ')
       .replace(/\b(and )?(i )?(paid|it cost|cost|charged|was)\b\s*(\$?\s?\d[\d,]*(\.\d+)?)?\s*(for\b)?/gi, ' ')
       .replace(/\b(today|yesterday|tomorrow|this (morning|afternoon)|tonight|just now|day before yesterday|(last|next) (week|month))\b/gi, ' ').replace(/\b(on )?the \d{1,2}(st|nd|rd|th)\b/gi, ' ')
       .replace(/\b((?:(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|and|a)[\s-]*)+)(dollars|bucks)\b/gi, ' ')
-      .replace(/\b(on\s+)?(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+\d{1,2}(st|nd|rd|th)?(,?\s+\d{4})?\b/gi, ' ').replace(/\b(on\s+)?\d{1,2}\/\d{1,2}(\/\d{2,4})?\b/g, ' ')
+      .replace(new RegExp('\\b(on\\s+)?' + MON + '\\.?\\s+\\d{1,2}(st|nd|rd|th)?(,?\\s+\\d{4})?\\b', 'gi'), ' ').replace(/\b(on\s+)?\d{1,2}\/\d{1,2}(\/\d{2,4})?\b/g, ' ')
       .replace(/\b(at\s+)?\d[\d,]*\s*(miles|mi)\b/gi, ' ').replace(/\b(at\s+)?\d{1,3}\s*k\s*miles\b/gi, ' ')
       .replace(/\b((last|next|this|on)\s+)?(sunday|monday|tuesday|wednesday|thursday|friday|saturday)\b/gi, ' ')
-      .replace(/\b(\d+|a|one|two|three)\s+(day|week|month)s?\s+ago\b/gi, ' ')
       .replace(/\b(at|around)\s+\d{1,2}(:\d{2})?\s*(am|pm)?(?![\d,])/gi, ' ')
       .replace(/\s{2,}/g, ' ').replace(/^[\s,.-]+|[\s,.-]+$/g, '').replace(/\s+(for|and|on|at|,)$/i, '');
     if (!s) s = o.kind === 'fix' ? 'Repair' : o.kind === 'appt' ? 'Appointment' : 'Maintenance';
